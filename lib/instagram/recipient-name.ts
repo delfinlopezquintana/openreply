@@ -21,11 +21,16 @@ export async function resolveRecipientName({
   context,
   workspaceId,
   recipientId,
+  knownName,
 }: {
   context: InstagramContext;
   workspaceId: string;
   recipientId: string;
+  /** Handle already carried by the webhook (Zernio sends it). */
+  knownName?: string | null;
 }): Promise<string | null> {
+  if (knownName) return knownName;
+
   const named = await prisma.dmLog.findFirst({
     where: {
       workspaceId,

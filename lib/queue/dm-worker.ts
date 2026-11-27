@@ -887,7 +887,7 @@ async function sendFollowRecheckAck({
  * IGSID (same id as their comment author id), which we DM directly.
  */
 async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
-  const { instagramAccountId, userId, payload, fallback } = job.data;
+  const { instagramAccountId, userId, userName, payload, fallback } = job.data;
 
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
@@ -953,6 +953,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     context: accessToken,
     workspaceId: automation.workspaceId,
     recipientId: userId,
+    knownName: userName,
   });
 
   const operationId = createHash("sha256")
@@ -1278,7 +1279,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
  * Dedup is per inbound message id, so each message triggers at most one reply.
  */
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
-  const { instagramAccountId, messageId, messageText, senderId } = job.data;
+  const { instagramAccountId, messageId, messageText, senderId, senderName } = job.data;
 
   const automations = await prisma.automation.findMany({
     where: {
@@ -1394,6 +1395,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       context: accessToken,
       workspaceId: automation.workspaceId,
       recipientId: senderId,
+      knownName: senderName,
     });
 
     // Follow gate: anyone not confirmed as a follower gets the prompt instead of

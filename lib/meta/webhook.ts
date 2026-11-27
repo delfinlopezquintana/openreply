@@ -72,7 +72,7 @@ interface WebhookEntry {
     };
   }>;
   messaging?: Array<{
-    sender?: { id?: string };
+    sender?: { id?: string; username?: string };
     recipient?: { id?: string };
     postback?: { mid?: string; title?: string; payload?: string };
     read?: { watermark?: number; seq?: number };
@@ -92,11 +92,13 @@ export interface WebhookMessageEvent {
   messageId: string;
   messageText: string;
   senderId: string;
+  senderName?: string;
 }
 
 export interface WebhookPostbackEvent {
   instagramAccountId: string;
   userId: string;
+  userName?: string;
   payload: string;
   mid?: string;
 }
@@ -185,6 +187,7 @@ export function parsePostbackEvents(
       events.push({
         instagramAccountId: accountId,
         userId,
+        ...(messaging.sender?.username ? { userName: messaging.sender.username } : {}),
         payload: postbackPayload,
         mid: messaging.postback?.mid,
       });
@@ -233,6 +236,7 @@ export function parseMessageEvents(
         messageId,
         messageText: text,
         senderId,
+        ...(messaging.sender?.username ? { senderName: messaging.sender.username } : {}),
       });
     }
   }

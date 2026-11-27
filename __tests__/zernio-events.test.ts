@@ -37,6 +37,14 @@ describe('Zernio event boundary', () => {
     const read = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.read', conversation: { participantId: 'person1' }, statusAt: '2026-09-08T00:00:00Z' } });
     expect(parseReadEvents(read!)[0]).toEqual({ instagramAccountId: 'ig1', userId: 'person1', watermark: 1788825600000 });
   });
+  it('carries the sender handle so {username} is filled for DM triggers and button taps', () => {
+    const dm = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { platformMessageId: 'mid', direction: 'incoming', text: 'PROTOCOLO', sender: { id: 'person1', name: 'César', username: 'rasec_dk' } } } });
+    expect(parseMessageEvents(dm!)[0]).toEqual({ instagramAccountId: 'ig1', messageId: 'mid', messageText: 'PROTOCOLO', senderId: 'person1', senderName: 'rasec_dk' });
+    const fromConversation = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { platformMessageId: 'mid2', direction: 'incoming', text: 'PROTOCOLO', sender: { id: 'person1' } }, conversation: { participantId: 'person1', participantUsername: 'rasec_dk' } } });
+    expect(parseMessageEvents(fromConversation!)[0].senderName).toBe('rasec_dk');
+    const tap = normalizeZernioEvent({ account, payload: { ...envelope, event: 'message.received', message: { platformMessageId: 'mid3', direction: 'incoming', text: 'Open', sender: { id: 'person1', username: 'rasec_dk' } }, metadata: { postbackPayload: 'reveal:campaign1' } } });
+    expect(parsePostbackEvents(tap!)[0].userName).toBe('rasec_dk');
+  });
   it('rejects malformed and unrelated events', () => {
     for (const payload of [null, {}, { ...envelope, event: 'post.published' }, { ...envelope, event: 'message.received', message: {} }]) {
       expect(normalizeZernioEvent({ payload, account })).toBeNull();

@@ -14,9 +14,9 @@ const envelopeSchema = z.object({
   }).optional(),
   message: z.object({
     platformMessageId: z.string().min(1), direction: z.enum(['incoming', 'outgoing']),
-    text: z.string().nullable(), sender: z.object({ id: z.string().min(1) }),
+    text: z.string().nullable(), sender: z.object({ id: z.string().min(1), username: z.string().nullish() }),
   }).optional(),
-  conversation: z.object({ participantId: z.string().nullish() }).optional(),
+  conversation: z.object({ participantId: z.string().nullish(), participantUsername: z.string().nullish() }).optional(),
   metadata: z.object({ postbackPayload: z.string().optional(), postbackTitle: z.string().optional() }).optional(),
   statusAt: z.string().optional(),
 });
@@ -39,7 +39,10 @@ export function normalizeZernioEvent({ payload, account }: {
   if (event === 'comment.received' && comment) {
     entry.changes = [{ field: 'comments', value: { id: comment.id, text: comment.text, from: comment.author, media: { id: comment.platformPostId } } }];
   } else if (event === 'message.received' && message?.direction === 'incoming') {
-    const sender = { id: message.sender.id };
+    // Zernio sends the handle with the message, so {username} can be filled
+    // without an extra lookup (Zernio has no per-user profile endpoint).
+    const username = message.sender.username ?? conversation?.participantUsername ?? undefined;
+    const sender = { id: message.sender.id, ...(username ? { username } : {}) };
     entry.messaging = [metadata?.postbackPayload
       ? { sender, postback: { mid: message.platformMessageId, payload: metadata.postbackPayload, title: metadata.postbackTitle } }
       : { sender, message: { mid: message.platformMessageId, text: message.text ?? '' } }];

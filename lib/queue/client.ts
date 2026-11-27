@@ -44,6 +44,8 @@ export interface ProcessPostbackJob {
   accountConnectionId?: string;
   instagramAccountId: string;
   userId: string;
+  // The tapper's handle when the webhook carried it (Zernio does).
+  userName?: string;
   payload: string;
   mid?: string;
   fallback?: boolean;
@@ -75,6 +77,8 @@ export interface ProcessMessageJob {
   messageId: string;
   messageText: string;
   senderId: string;
+  // The sender's handle when the webhook carried it (Zernio does).
+  senderName?: string;
 }
 
 export type DmQueueJob =
