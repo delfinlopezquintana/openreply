@@ -56,6 +56,10 @@ export const authConfig = {
   },
   session: {
     strategy: "database",
+    // 90 días en vez de los 30 por defecto de Auth.js: entrar con enlace mágico
+    // cada mes era tedioso. Se sigue renovando sola una vez al día al usar el panel.
+    maxAge: 90 * 24 * 60 * 60,
+    updateAge: 24 * 60 * 60,
   },
   trustHost: true,
   secret: process.env.NEXTAUTH_SECRET,
