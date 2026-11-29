@@ -119,6 +119,8 @@ vi.mock("@/lib/queue/client", () => ({
   POSTBACK_JOB_NAME: "process-postback",
   FOLLOWUP_JOB_NAME: "process-followup",
   MESSAGE_JOB_NAME: "process-message",
+  SETTER_REPLY_JOB_NAME: "setter-reply",
+  SETTER_REMINDER_JOB_NAME: "setter-reminder",
 }));
 
 vi.mock("bullmq", () => {

@@ -81,15 +81,37 @@ export interface ProcessMessageJob {
   senderName?: string;
 }
 
+// AI setter: answer a conversation the owner opened with the follower template.
+// Debounced per conversation, so a burst of bubbles gets one answer.
+export interface SetterReplyJob {
+  accountConnectionId: string;
+  instagramAccountId: string;
+  participantId: string;
+  participantUsername?: string;
+  zernioConversationId: string;
+}
+
+// AI setter: the single reminder 20-22 h after the person's last message.
+export interface SetterReminderJob {
+  accountConnectionId: string;
+  instagramAccountId: string;
+  participantId: string;
+  setterConversationId: string;
+}
+
 export type DmQueueJob =
   | ProcessCommentJob
   | ProcessPostbackJob
   | ProcessFollowUpJob
-  | ProcessMessageJob;
+  | ProcessMessageJob
+  | SetterReplyJob
+  | SetterReminderJob;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
+export const SETTER_REPLY_JOB_NAME = "setter-reply";
+export const SETTER_REMINDER_JOB_NAME = "setter-reminder";
 
 let dmQueue: Queue<DmQueueJob> | null = null;
 

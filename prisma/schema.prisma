@@ -435,3 +435,54 @@ model PostbackDelivery {
   id String @id
   createdAt DateTime @default(now())
 }
+
+// ─── AI setter (follow-up of manually sent follower DMs) ────────────────────
+// Additive only. No relation fields so existing models stay untouched.
+
+enum SetterStatus {
+  ACTIVE           // the AI answers this conversation
+  HANDED_OFF       // the AI asked the account owner to take over
+  OWNER_TOOK_OVER  // the owner wrote by hand; the AI stays out for good
+  CLOSED           // conversation finished; nothing else is sent
+}
+
+/// One row per conversation the setter has taken on. A conversation is taken
+/// on only when the owner's last message contains the template phrase.
+model SetterConversation {
+  id                   String       @id @default(cuid())
+  instagramAccountId   String       /// InstagramAccount.id
+  participantId        String       /// Instagram-scoped user id
+  participantUsername  String?
+  zernioConversationId String?
+  status               SetterStatus @default(ACTIVE)
+  phase                String?
+  statusReason         String?
+  /// Ids and texts of the messages the setter sent, to tell them apart from
+  /// messages the owner typed in the Instagram app.
+  sentMessageIds       String[]     @default([])
+  sentTexts            String[]     @default([])
+  linkSent             Boolean      @default(false)
+  turns                Int          @default(0)
+  lastIncomingAt       DateTime?
+  lastReplyAt          DateTime?
+  reminderSentAt       DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@unique([instagramAccountId, participantId])
+  @@index([status])
+}
+
+/// Audit trail of every setter decision (replies, drafts, hand-offs, errors).
+model SetterEvent {
+  id             String   @id @default(cuid())
+  conversationId String?  /// SetterConversation.id
+  instagramAccountId String
+  participantId  String
+  kind           String   /// REPLY_SENT | DRAFT | HANDOFF | CLOSED | TAKEOVER | REMINDER | SKIP | ERROR
+  detail         Json?
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([createdAt])
+}

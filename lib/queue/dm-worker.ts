@@ -13,12 +13,17 @@ import {
   MESSAGE_JOB_NAME,
   POSTBACK_JOB_NAME,
   FOLLOWUP_JOB_NAME,
+  SETTER_REMINDER_JOB_NAME,
+  SETTER_REPLY_JOB_NAME,
   type DmQueueJob,
   type ProcessCommentJob,
   type ProcessMessageJob,
   type ProcessPostbackJob,
   type ProcessFollowUpJob,
+  type SetterReminderJob,
+  type SetterReplyJob,
 } from "./client";
+import { processSetterReminder, processSetterReply, setterOwnsConversation } from "@/lib/setter/worker";
 import { prisma } from "@/lib/db/client";
 import {
   MetaApiError,
@@ -1281,6 +1286,18 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const { instagramAccountId, messageId, messageText, senderId, senderName } = job.data;
 
+  // Conversations the AI setter is running stay out of keyword campaigns.
+  if (job.data.accountConnectionId) {
+    const owned = await setterOwnsConversation({
+      accountConnectionId: job.data.accountConnectionId,
+      participantId: senderId,
+    }).catch((error: unknown) => {
+      console.error("[DM Worker] setter ownership check failed:", formatError(error));
+      return false;
+    });
+    if (owned) return;
+  }
+
   const automations = await prisma.automation.findMany({
     where: {
       ...connectionScope(job.data),
@@ -1545,6 +1562,12 @@ async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   }
   if (job.name === MESSAGE_JOB_NAME) {
     return processMessage(job as Job<ProcessMessageJob>);
+  }
+  if (job.name === SETTER_REPLY_JOB_NAME) {
+    return processSetterReply(job as Job<SetterReplyJob>);
+  }
+  if (job.name === SETTER_REMINDER_JOB_NAME) {
+    return processSetterReminder(job as Job<SetterReminderJob>);
   }
   return processComment(job as Job<ProcessCommentJob>);
 }
