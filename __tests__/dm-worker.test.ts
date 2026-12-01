@@ -222,8 +222,17 @@ function createMockPostbackJob(
   };
 }
 
+const mockRedisGetdel = vi.fn();
+const mockRedisAwaitSet = vi.fn();
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mockRedisGetdel.mockReset().mockResolvedValue(null);
+  mockRedisAwaitSet.mockReset().mockResolvedValue("OK");
+  vi.mocked(getRedisConnection).mockReturnValue({
+    getdel: mockRedisGetdel,
+    set: mockRedisAwaitSet,
+  } as never);
   mockPrisma.postbackDelivery.create.mockReset().mockResolvedValue({});
   mockPrisma.postbackDelivery.delete.mockReset().mockResolvedValue({});
 
@@ -1765,4 +1774,98 @@ it("retains the public reply claim if sending succeeded but its log write failed
   await process({ ...createMockJob(), id: "next-poll" });
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+});
+
+describe("DM Worker — wait for a reply", () => {
+  const awaitAutomation = {
+    ...mockAutomation,
+    dmTriggerEnabled: true,
+    requireFollow: false,
+    followPromptMessage: null,
+    followPromptButtonLabel: null,
+    openingDmEnabled: true,
+    openingDmMessage: "Hola {username}, ¿qué te gustaría mejorar de tu vida?",
+    openingDmButtonLabel: null,
+    openingDmAwaitReply: true,
+    dmMessage: "Te dejo mi calendario",
+    trackedLinks: [{ slug: "cal123", label: "Reservar", destinationUrl: "https://calendly.com/x" }],
+  };
+
+  function messageJob(data: Record<string, unknown> = {}) {
+    return {
+      name: "process-message",
+      data: {
+        instagramAccountId: "ig_456",
+        messageId: "mid_vida",
+        messageText: "VIDA",
+        senderId: "commenter_999",
+        ...data,
+      },
+      id: "message_job_vida",
+      attemptsMade: 0,
+    };
+  }
+
+  beforeEach(() => {
+    mockPrisma.automation.findMany.mockResolvedValue([awaitAutomation]);
+  });
+
+  it("answers the DM keyword with the plain question and waits", async () => {
+    const processor = getProcessor();
+    await processor(messageJob());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "commenter_999",
+      "Hola commenter_user, ¿qué te gustaría mejorar de tu vida?"
+    );
+    expect(mockSendDirectMessageWithLinkButton).not.toHaveBeenCalled();
+    expect(mockRedisAwaitSet).toHaveBeenCalledWith(
+      "await-reply:ig_456:commenter_999",
+      "auto_789",
+      "EX",
+      expect.any(Number)
+    );
+  });
+
+  it("answers a comment with the plain question as a private reply and waits", async () => {
+    const processor = getProcessor();
+    await processor(createMockJob());
+
+    expect(mockSendPrivateReply).toHaveBeenCalledWith(
+      "decrypted_token",
+      "ig_456",
+      "comment_555",
+      "Hola commenter_user, ¿qué te gustaría mejorar de tu vida?"
+    );
+    expect(mockSendPrivateReplyWithButton).not.toHaveBeenCalled();
+    expect(mockSendPrivateReplyWithLinkButton).not.toHaveBeenCalled();
+    expect(mockRedisAwaitSet).toHaveBeenCalledWith(
+      "await-reply:ig_456:commenter_999",
+      "auto_789",
+      "EX",
+      expect.any(Number)
+    );
+  });
+
+  it("delivers the reveal once the person writes back, skipping keyword campaigns", async () => {
+    mockRedisGetdel.mockResolvedValue("auto_789");
+
+    const processor = getProcessor();
+    await processor(messageJob({ messageText: "quiero sentirme más segura", messageId: "mid_reply" }));
+
+    expect(mockRedisGetdel).toHaveBeenCalledWith("await-reply:ig_456:commenter_999");
+    expect(mockQueueAdd).toHaveBeenCalledWith(
+      "process-postback",
+      expect.objectContaining({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+      }),
+      expect.objectContaining({ delay: 20_000 })
+    );
+    expect(mockPrisma.automation.findMany).not.toHaveBeenCalled();
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+  });
 });

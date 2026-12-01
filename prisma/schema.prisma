@@ -205,6 +205,9 @@ model Automation {
   openingDmEnabled     Boolean @default(false)
   openingDmMessage     String?
   openingDmButtonLabel String?
+  // Send the opening DM as plain text and deliver the reveal (dmMessage +
+  // link buttons) when the person writes back, instead of on a button tap.
+  openingDmAwaitReply  Boolean @default(false)
   linkButtonLabel      String?
   requireFollow           Boolean @default(false)
   followPromptMessage     String?

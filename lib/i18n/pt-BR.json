@@ -397,6 +397,8 @@
   "You: ": "Você: ",
   "Your next reel": "Seu próximo reel",
   "Your opening DM needs a message and a button label.": "Sua DM de abertura precisa de uma mensagem e de um texto de botão.",
+  "Your opening DM needs a message.": "Sua DM de abertura precisa de uma mensagem.",
+  "Wait for their reply instead of a button: the link DM goes out when they write back.": "Esperar a resposta em vez de um botão: a DM com o link sai quando a pessoa responder.",
   "Your opening message…": "Sua mensagem de abertura…",
   "Zernio API key": "Chave de API do Zernio",
   "Zernio profile": "Perfil do Zernio",

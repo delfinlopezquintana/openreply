@@ -397,6 +397,8 @@
   "You: ": "Вы: ",
   "Your next reel": "Ваш следующий Reels",
   "Your opening DM needs a message and a button label.": "Для первого сообщения нужны текст и надпись на кнопке.",
+  "Your opening DM needs a message.": "Для первого сообщения нужен текст.",
+  "Wait for their reply instead of a button: the link DM goes out when they write back.": "Ждать ответа вместо кнопки: сообщение со ссылкой уйдёт, когда человек ответит.",
   "Your opening message…": "Ваше первое сообщение…",
   "Zernio API key": "API-ключ Zernio",
   "Zernio profile": "Профиль Zernio",

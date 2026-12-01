@@ -40,6 +40,7 @@ const createAutomationSchema = z
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
+    openingDmAwaitReply: z.boolean().optional().default(false),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
     followPromptMessage: z.string().max(1000).optional().nullable(),
@@ -85,7 +86,7 @@ const createAutomationSchema = z
     (d) =>
       !d.openingDmEnabled ||
       (Boolean(d.openingDmMessage?.trim()) &&
-        Boolean(d.openingDmButtonLabel?.trim())),
+        (d.openingDmAwaitReply || Boolean(d.openingDmButtonLabel?.trim()))),
     { message: "Opening DM needs a message and a button label", path: ["openingDmMessage"] }
   );
 
@@ -104,6 +105,7 @@ const updateAutomationSchema = z.object({
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
+  openingDmAwaitReply: z.boolean().optional(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
   requireFollow: z.boolean().optional(),
   followPromptMessage: z.string().max(1000).optional().nullable(),
@@ -392,6 +394,7 @@ export async function POST(request: NextRequest) {
       openingDmButtonLabel: openingDmEnabled
         ? parsed.data.openingDmButtonLabel || null
         : null,
+      openingDmAwaitReply: openingDmEnabled && parsed.data.openingDmAwaitReply,
       linkButtonLabel: parsed.data.linkButtonLabel || null,
       requireFollow: parsed.data.requireFollow,
       followPromptMessage: parsed.data.requireFollow
@@ -515,6 +518,7 @@ export async function PATCH(request: NextRequest) {
   if (automationData.openingDmEnabled === false) {
     automationData.openingDmMessage = null;
     automationData.openingDmButtonLabel = null;
+    automationData.openingDmAwaitReply = false;
   }
   if (automationData.requireFollow === false) {
     automationData.followPromptMessage = null;

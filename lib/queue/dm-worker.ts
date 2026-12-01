@@ -5,6 +5,12 @@ import {
   isDeliveryUnconfirmed,
 } from "@/lib/instagram/delivery-errors";
 import { claimCommentDelivery, MAX_COMMENT_SEND_ATTEMPTS } from "./comment-delivery";
+import {
+  AWAIT_REPLY_REVEAL_DELAY_MS,
+  markAwaitingReply,
+  takeAwaitingReply,
+  usesAwaitReply,
+} from "./await-reply";
 import { createHash } from "node:crypto";
 import { UnrecoverableError, Worker, type Job } from "bullmq";
 import {
@@ -632,7 +638,11 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // With an opening DM, the private reply is a button message; tapping it
     // fires a postback that delivers the reveal (see processPostback). Without
     // one, we send the reveal text directly as today.
+    // "Wait for a reply" sends the opening DM as plain text instead; the reveal
+    // goes out when the person writes back (see processMessage).
+    const awaitReply = usesAwaitReply(automation);
     const useOpeningDm =
+      !awaitReply &&
       automation.openingDmEnabled &&
       Boolean(automation.openingDmMessage) &&
       Boolean(automation.openingDmButtonLabel);
@@ -643,7 +653,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // status at comment time: confirmed followers get the link now, everyone
     // else gets the "follow me first" prompt (re-verified on tap).
     let sendFollowPrompt = false;
-    if (automation.requireFollow && !useOpeningDm) {
+    if (automation.requireFollow && !useOpeningDm && !awaitReply) {
       const alreadyFollows = await getUserFollowStatus({
         context: accessToken,
         recipientId: commenterId,
@@ -669,7 +679,23 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     }
     let delivered = false;
     try {
-      if (useOpeningDm) {
+      if (awaitReply) {
+        await sendPrivateReply({
+          context: accessToken,
+          instagramAccountId: automation.instagramAccount.instagramId,
+          commentId: commentId,
+          message: renderMessageWithoutLink({
+            message: automation.openingDmMessage as string,
+            commenterName,
+          }),
+          postId: mediaId,
+        });
+        await markAwaitingReply(getRedisConnection(), {
+          instagramAccountId: automation.instagramAccount.instagramId,
+          userId: commenterId,
+          automationId: automation.id,
+        });
+      } else if (useOpeningDm) {
         const openingText = renderMessageWithTracking({
           message: automation.openingDmMessage as string,
           commenterName,
@@ -1298,6 +1324,32 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     if (owned) return;
   }
 
+  // A reply to a "wait for a reply" campaign's question: deliver its reveal
+  // (after a short pause, once per question) and keep keyword campaigns out,
+  // so an answer that happens to contain a keyword doesn't fire another one.
+  const waitingAutomationId = await takeAwaitingReply(getRedisConnection(), {
+    instagramAccountId,
+    userId: senderId,
+  });
+  if (waitingAutomationId) {
+    await getDMQueue().add(
+      POSTBACK_JOB_NAME,
+      {
+        ...(job.data.accountConnectionId ? { accountConnectionId: job.data.accountConnectionId } : {}),
+        instagramAccountId,
+        userId: senderId,
+        ...(senderName ? { userName: senderName } : {}),
+        payload: `reveal:${waitingAutomationId}`,
+        mid: messageId,
+      },
+      {
+        delay: AWAIT_REPLY_REVEAL_DELAY_MS,
+        jobId: `await_reply_${instagramAccountId}_${senderId}_${waitingAutomationId}_${Date.now()}`,
+      }
+    );
+    return;
+  }
+
   const automations = await prisma.automation.findMany({
     where: {
       ...connectionScope(job.data),
@@ -1423,7 +1475,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     // the user has already claimed to follow; here it would hand the link to
     // anyone whose status the API happens not to resolve.
     let sendFollowPrompt = false;
-    if (automation.requireFollow) {
+    if (automation.requireFollow && !usesAwaitReply(automation)) {
       const follows = await getUserFollowStatus({
         context: accessToken,
         recipientId: senderId,
@@ -1457,7 +1509,22 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     }
 
     try {
-      if (sendFollowPrompt) {
+      if (usesAwaitReply(automation)) {
+        await sendDirectMessage({
+          context: accessToken,
+          instagramAccountId: automation.instagramAccount.instagramId,
+          userId: senderId,
+          message: renderMessageWithoutLink({
+            message: automation.openingDmMessage as string,
+            commenterName,
+          }),
+        });
+        await markAwaitingReply(getRedisConnection(), {
+          instagramAccountId: automation.instagramAccount.instagramId,
+          userId: senderId,
+          automationId: automation.id,
+        });
+      } else if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
           message:
             automation.followPromptMessage ||

@@ -398,6 +398,8 @@
   "You: ": "你：",
   "Your next reel": "下一則 Reels",
   "Your opening DM needs a message and a button label.": "請填寫開場私訊內容與按鈕文字。",
+  "Your opening DM needs a message.": "請填寫開場私訊內容。",
+  "Wait for their reply instead of a button: the link DM goes out when they write back.": "改為等待對方回覆，而不是按鈕：對方回覆後才會送出含連結的私訊。",
   "Your opening message…": "輸入開場訊息…",
   "Zernio API key": "Zernio API 金鑰",
   "Zernio profile": "Zernio 設定檔",

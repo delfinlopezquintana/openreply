@@ -145,6 +145,8 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           automation: {
             isActive: true,
             openingDmEnabled: true,
+            // "Wait for a reply" campaigns reveal on a written answer, never on a read.
+            openingDmAwaitReply: false,
             instagramAccount: {
               instagramId: event.instagramAccountId,
             },
