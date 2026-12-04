@@ -11,6 +11,9 @@
  *                                       (manual mode only; campaigns can hand over without it)
  *   SETTER_OWNER_NAME / SETTER_CONTACT_LABEL   names used in the transcript
  *   SETTER_CALENDAR_URL=...             replaces [ENLACE_AGENDA] in the prompt
+ *   SETTER_LINKS="ENLACE_A=https://… ENLACE_B=https://…"
+ *                                       more links, separated by spaces or new lines:
+ *                                       [ENLACE_A] in the prompt becomes its link
  *   SETTER_REMINDER_AFTER_LINK / SETTER_REMINDER_NO_REPLY   reminder texts
  *   SETTER_MODEL / SETTER_EFFORT        Claude model and effort
  *   SETTER_DEBOUNCE_MS                  wait for more bubbles before answering (default 60000)
@@ -50,6 +53,12 @@ function clean(value: string | undefined, fallback = ""): string {
 
 export type SetterEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
+/** A link the prompt refers to as [placeholder]. */
+export interface SetterLink {
+  placeholder: string;
+  url: string;
+}
+
 export interface SetterConfig {
   enabled: boolean;
   accountUsernames: string[];
@@ -62,6 +71,8 @@ export interface SetterConfig {
   ownerName: string;
   contactLabel: string;
   calendarUrl: string;
+  /** Every link the prompt can use: [ENLACE_AGENDA] (calendarUrl) first, then SETTER_LINKS. */
+  links: SetterLink[];
   reminderAfterLink: string;
   reminderNoReply: string;
   model: string;
@@ -101,6 +112,21 @@ export function hasAccountSettings(username: string, env: NodeJS.ProcessEnv = pr
 
 type Read = (name: string) => string | undefined;
 
+/** "ENLACE_A=https://… [ENLACE_B]=https://…", separated by spaces or new lines. Other entries are ignored. */
+function parseLinks(value: string | undefined): SetterLink[] {
+  return (value ?? "")
+    .replace(/\\n/g, "\n")
+    .split(/\s+/)
+    .map((entry) => /^\[?([A-Za-z0-9_]+)\]?=(https?:\/\/\S+)$/.exec(entry))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({ placeholder: match[1].toUpperCase(), url: match[2] }));
+}
+
+function allLinks(calendarUrl: string, more: string | undefined): SetterLink[] {
+  const links = [...(calendarUrl ? [{ placeholder: "ENLACE_AGENDA", url: calendarUrl }] : []), ...parseLinks(more)];
+  return links.filter((link, i) => links.findIndex((other) => other.placeholder === link.placeholder) === i);
+}
+
 /**
  * Setter settings, for one account when `username` is given. Without a
  * username, or for an account without its own variables, the general ones.
@@ -117,6 +143,7 @@ export function getSetterConfig(username?: string | null): SetterConfig {
   const minHours = positive(shared("SETTER_REMINDER_MIN_HOURS"), 20);
   const maxHours = Math.max(minHours, positive(shared("SETTER_REMINDER_MAX_HOURS"), 22));
   const bubbleDelay = shared("SETTER_BUBBLE_DELAY_MS");
+  const calendarUrl = clean(content("SETTER_CALENDAR_URL"));
   return {
     enabled: isOn(general("SETTER_ENABLED"), false),
     accountUsernames: clean(general("SETTER_ACCOUNT_USERNAMES"))
@@ -131,7 +158,8 @@ export function getSetterConfig(username?: string | null): SetterConfig {
     templatePhrase: clean(content("SETTER_TEMPLATE_PHRASE")),
     ownerName: clean(content("SETTER_OWNER_NAME"), "la cuenta"),
     contactLabel: clean(content("SETTER_CONTACT_LABEL"), "Persona"),
-    calendarUrl: clean(content("SETTER_CALENDAR_URL")),
+    calendarUrl,
+    links: allLinks(calendarUrl, content("SETTER_LINKS")),
     reminderAfterLink: clean(content("SETTER_REMINDER_AFTER_LINK"), "¿pudiste ver algún hueco? sin prisa"),
     reminderNoReply: clean(content("SETTER_REMINDER_NO_REPLY"), "¿todo bien? sin prisa, cuando te apetezca me cuentas"),
     model: clean(shared("SETTER_MODEL"), "claude-opus-5-5"),

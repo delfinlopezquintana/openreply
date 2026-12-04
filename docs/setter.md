@@ -16,7 +16,7 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
    - Si la persona solo manda un audio o una foto, la conversación pasa a un humano.
    - Nunca contesta pasadas 23,5 h desde el último mensaje de la persona.
 3. Claude (`lib/setter/brain.ts`) responde con el prompt de la cuenta y devuelve JSON: de 1 a 3 burbujas y una acción (`seguir`, `pasar_a_humano`, `no_contestar` o `cerrar`).
-4. Con `seguir` se programa un único recordatorio (`setter-reminder`), entre 20 y 22 h después del último mensaje de la persona. Se cancela si contesta antes.
+4. Con `seguir` se programa un único recordatorio (`setter-reminder`), entre 20 y 22 h después del último mensaje de la persona. Se cancela si contesta antes. El texto depende de si ya se le mandó alguno de los enlaces de la cuenta (`SETTER_CALENDAR_URL` o `SETTER_LINKS`).
 5. La conversación queda en `HANDED_OFF` con `pasar_a_humano`, con `no_contestar`, si Claude falla o si Instagram no deja escribir. En todos esos casos llega un aviso (Telegram o WhatsApp) con el usuario, el motivo y un enlace `ig.me`. El aviso nunca incluye lo que escribió la persona.
 6. Mientras el setter lleva una conversación, las campañas por palabra clave no responden en ella (`setterOwnsConversation`, en `processMessage`). En modo prueba sí responden, porque el setter no envía nada.
 
@@ -52,6 +52,7 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 | `SETTER_TEMPLATE_PHRASE` | texto | Frase que identifica el mensaje escrito a mano (solo el modo a mano) |
 | `SETTER_OWNER_NAME` / `SETTER_CONTACT_LABEL` | `la cuenta` / `Persona` | Nombres que aparecen en la transcripción |
 | `SETTER_CALENDAR_URL` | URL | Sustituye a `[ENLACE_AGENDA]` en el prompt |
+| `SETTER_LINKS` | `ENLACE_A=https://… ENLACE_B=https://…` | Más enlaces, separados por espacios o saltos de línea: `[ENLACE_A]` en el prompt pasa a ser su enlace. Sirve para tener una agenda por programa |
 | `SETTER_REMINDER_AFTER_LINK` / `SETTER_REMINDER_NO_REPLY` | texto | El recordatorio, según se haya mandado el enlace o no |
 | `ANTHROPIC_API_KEY` | (secreto) | Solo en el worker |
 | `SETTER_MODEL` / `SETTER_EFFORT` | `claude-opus-5-5` / `medium` | Modelo y esfuerzo |
@@ -67,7 +68,7 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 
 Con varias cuentas en la misma instalación, cada una lleva sus variables con `__` y su usuario en mayúsculas («.» y otros símbolos pasan a «_»). Por ejemplo, para `mi.cuenta`: `SETTER_PROMPT__MI_CUENTA`, `SETTER_CALENDAR_URL__MI_CUENTA`, `SETTER_DRY_RUN__MI_CUENTA`…
 
-- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, frase, nombres, enlace, recordatorios, chats o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
+- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, frase, nombres, enlaces, recordatorios, chats o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
 - Su modo prueba está encendido mientras no ponga `SETTER_DRY_RUN__<CUENTA>=false`, aunque el general esté apagado.
 - Modelo, esfuerzo, esperas, proveedor de avisos y token del bot salen de las suyas si las tiene y, si no, de las generales.
 - `SETTER_ENABLED` y `SETTER_ACCOUNT_USERNAMES` son siempre generales: la cuenta tiene que estar en la lista.

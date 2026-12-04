@@ -114,6 +114,14 @@ describe("setter reply job", () => {
     expect(delay).toBeLessThan(22);
   });
 
+  it("does not count the agenda link as sent when there is no link to send", async () => {
+    h.fetchThread.mockResolvedValue([msg("outgoing", TEMPLATE, 120), msg("incoming", "piloto automático total", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["¿desde cuándo te pasa?"], accion: "seguir", motivo: "sigue", fase: "fase 1" });
+    await processSetterReply(replyJob);
+    expect(h.update).toHaveBeenCalled();
+    expect(h.update.mock.calls.some(([arg]) => arg.data.linkSent)).toBe(false);
+  });
+
   it("does nothing on conversations without the template", async () => {
     h.fetchThread.mockResolvedValue([msg("outgoing", "hola, gracias!", 120), msg("incoming", "CAMBIO", 2)]);
     await processSetterReply(replyJob);
@@ -271,6 +279,17 @@ describe("an account with its own settings and campaign hand-overs", () => {
     expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ handover: expect.objectContaining({ keywords: ["PALABRA"] }) }));
     expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ zernioConversationId: "conv1" }) }));
     expect(h.sendDirectMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers the link went out, whichever of the account's links it was", async () => {
+    process.env.SETTER_LINKS__CUENTA_B = "ENLACE_ACTIVA=https://agenda.example/activa ENLACE_INTEGRA=https://calendly.example/integra";
+    h.findUnique.mockResolvedValue(handedOver({ zernioConversationId: "conv1" }));
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 10, { sentVia: "api" }), msg("incoming", "vale, me parece bien", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["Te dejo aquí el enlace 👇", "https://calendly.example/integra"], accion: "seguir", motivo: "enlace", fase: "fase 9 · enlace" });
+
+    await processSetterReply(replyJob);
+
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ linkSent: true }) }));
   });
 
   it("uses the account's own alert chat when it hands off", async () => {

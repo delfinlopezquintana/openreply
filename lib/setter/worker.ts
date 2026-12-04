@@ -262,7 +262,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     throw error;
   }
 
-  const linkSent = reply.mensajes.some((m) => m.includes(config.calendarUrl));
+  const linkSent = reply.mensajes.some((m) => config.links.some((link) => m.includes(link.url)));
   record = await prisma.setterConversation.update({
     where: { id: record.id },
     data: {

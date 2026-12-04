@@ -79,11 +79,27 @@ describe("setter config per account", () => {
     expect(b.prompt).toBe("prompt de B");
     expect(b.templatePhrase).toBe("");
     expect(b.calendarUrl).toBe("");
+    expect(b.links).toEqual([]);
     expect(b.ownerName).toBe("la cuenta");
     expect(b.contactLabel).toBe("Persona");
     expect(b.reminderAfterLink).not.toContain("A");
     expect(b.alertTelegramChatId).toBeUndefined();
     expect(b.dryRunTelegramChatId).toBeUndefined();
+  });
+
+  it("reads the prompt's links: the agenda first, then SETTER_LINKS, each account its own", () => {
+    expect(getSetterConfig("cuenta_a").links).toEqual([{ placeholder: "ENLACE_AGENDA", url: "https://agenda.example/a" }]);
+    process.env.SETTER_LINKS = "ENLACE_EXTRA=https://extra.example/a";
+    expect(getSetterConfig("cuenta_a").links).toEqual([
+      { placeholder: "ENLACE_AGENDA", url: "https://agenda.example/a" },
+      { placeholder: "ENLACE_EXTRA", url: "https://extra.example/a" },
+    ]);
+    process.env.SETTER_LINKS__CUENTA_B =
+      "ENLACE_ACTIVA=https://agenda.example/activa\\n[enlace_integra]=https://calendly.example/integra  basura sin=enlace ENLACE_ACTIVA=https://repetido.example";
+    expect(getSetterConfig("cuenta.b").links).toEqual([
+      { placeholder: "ENLACE_ACTIVA", url: "https://agenda.example/activa" },
+      { placeholder: "ENLACE_INTEGRA", url: "https://calendly.example/integra" },
+    ]);
   });
 
   it("an account's dry run defaults to true even when the general one is off", () => {
