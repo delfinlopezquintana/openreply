@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  accountEnvSuffix,
+  getSetterConfig,
+  hasAccountSettings,
+  setterActiveFor,
+  setterListedFor,
+} from "@/lib/setter/config";
+
+const saved = { ...process.env };
+
+function clearSetterEnv() {
+  for (const key of Object.keys(process.env)) if (key.startsWith("SETTER_")) delete process.env[key];
+}
+
+// Account A uses the general variables (as the first account always did);
+// account B has its own block.
+const GENERAL = {
+  SETTER_ENABLED: "true",
+  SETTER_ACCOUNT_USERNAMES: "cuenta_a,cuenta.b",
+  SETTER_DRY_RUN: "false",
+  SETTER_PROMPT: "prompt de A",
+  SETTER_TEMPLATE_PHRASE: "frase de A",
+  SETTER_OWNER_NAME: "A",
+  SETTER_CONTACT_LABEL: "Seguidora",
+  SETTER_CALENDAR_URL: "https://agenda.example/a",
+  SETTER_REMINDER_AFTER_LINK: "recordatorio A con enlace",
+  SETTER_REMINDER_NO_REPLY: "recordatorio A sin respuesta",
+  SETTER_MODEL: "modelo-general",
+  SETTER_EFFORT: "high",
+  SETTER_ALERT_PROVIDER: "telegram",
+  SETTER_TELEGRAM_BOT_TOKEN: "token-general",
+  SETTER_ALERT_TELEGRAM_CHAT_ID: "chat-de-A",
+  SETTER_DRYRUN_TELEGRAM_CHAT_ID: "revisor-de-A",
+};
+
+beforeEach(() => {
+  clearSetterEnv();
+  Object.assign(process.env, GENERAL);
+});
+
+afterEach(() => {
+  clearSetterEnv();
+  Object.assign(process.env, saved);
+});
+
+describe("setter config per account", () => {
+  it("turns usernames into env suffixes", () => {
+    expect(accountEnvSuffix("@Cuenta.B")).toBe("CUENTA_B");
+    expect(accountEnvSuffix("nahummelgar")).toBe("NAHUMMELGAR");
+  });
+
+  it("an account without its own variables gets exactly the general settings", () => {
+    const general = getSetterConfig();
+    const forA = getSetterConfig("cuenta_a");
+    expect(forA).toEqual(general);
+    expect(forA).toMatchObject({
+      account: null,
+      dryRun: false,
+      prompt: "prompt de A",
+      templatePhrase: "frase de A",
+      calendarUrl: "https://agenda.example/a",
+      alertTelegramChatId: "chat-de-A",
+    });
+  });
+
+  it("adding another account's block leaves the general account unchanged", () => {
+    const before = getSetterConfig("cuenta_a");
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    process.env.SETTER_DRY_RUN__CUENTA_B = "false";
+    expect(getSetterConfig("cuenta_a")).toEqual(before);
+  });
+
+  it("an account with its own block never inherits the general content", () => {
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    const b = getSetterConfig("@Cuenta.B");
+    expect(hasAccountSettings("cuenta.b")).toBe(true);
+    expect(b.account).toBe("cuenta.b");
+    expect(b.prompt).toBe("prompt de B");
+    expect(b.templatePhrase).toBe("");
+    expect(b.calendarUrl).toBe("");
+    expect(b.ownerName).toBe("la cuenta");
+    expect(b.contactLabel).toBe("Persona");
+    expect(b.reminderAfterLink).not.toContain("A");
+    expect(b.alertTelegramChatId).toBeUndefined();
+    expect(b.dryRunTelegramChatId).toBeUndefined();
+  });
+
+  it("an account's dry run defaults to true even when the general one is off", () => {
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    expect(getSetterConfig("cuenta.b").dryRun).toBe(true);
+    process.env.SETTER_DRY_RUN__CUENTA_B = "false";
+    expect(getSetterConfig("cuenta.b").dryRun).toBe(false);
+  });
+
+  it("uses the account's own content and shares the technical settings", () => {
+    Object.assign(process.env, {
+      SETTER_PROMPT__CUENTA_B: "prompt de B",
+      SETTER_OWNER_NAME__CUENTA_B: "B",
+      SETTER_CALENDAR_URL__CUENTA_B: "https://agenda.example/b",
+      SETTER_REMINDER_NO_REPLY__CUENTA_B: "recordatorio B",
+      SETTER_ALERT_TELEGRAM_CHAT_ID__CUENTA_B: "chat-de-B",
+      SETTER_EFFORT__CUENTA_B: "low",
+    });
+    const b = getSetterConfig("cuenta.b");
+    expect(b).toMatchObject({
+      ownerName: "B",
+      calendarUrl: "https://agenda.example/b",
+      reminderNoReply: "recordatorio B",
+      alertTelegramChatId: "chat-de-B",
+      // Shared: own value when set, general otherwise.
+      effort: "low",
+      model: "modelo-general",
+      alertProvider: "telegram",
+      telegramBotToken: "token-general",
+    });
+  });
+
+  it("ignores empty per-account variables when deciding whether an account has its own block", () => {
+    process.env.SETTER_TEMPLATE_PHRASE__CUENTA_B = "   ";
+    expect(hasAccountSettings("cuenta.b")).toBe(false);
+  });
+});
+
+describe("where the setter may act", () => {
+  it("the web only needs the switch and the account list", () => {
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    expect(setterListedFor("cuenta.b")).toBe(true);
+    expect(setterListedFor("otra")).toBe(false);
+    process.env.SETTER_ENABLED = "false";
+    expect(setterListedFor("cuenta_a")).toBe(false);
+  });
+
+  it("the worker needs a prompt but not a template phrase", () => {
+    process.env.SETTER_DRY_RUN__CUENTA_B = "true";
+    expect(setterActiveFor("cuenta.b")).toBe(false);
+    process.env.SETTER_PROMPT_PATH__CUENTA_B = "prompt-b.md";
+    expect(setterActiveFor("cuenta.b")).toBe(true);
+    expect(setterActiveFor("cuenta_a")).toBe(true);
+    delete process.env.SETTER_PROMPT;
+    expect(setterActiveFor("cuenta_a")).toBe(false);
+  });
+});

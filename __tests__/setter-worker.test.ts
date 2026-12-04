@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "bullmq";
 import type { ThreadMessage } from "@/lib/setter/thread";
 
@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     update: vi.fn(),
     eventCreate: vi.fn(),
     accountFind: vi.fn(),
+    automationFind: vi.fn(),
     fetchThread: vi.fn(),
     generateReply: vi.fn(),
     sendDirectMessage: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@/lib/db/client", () => ({
     setterConversation: { findUnique: h.findUnique, upsert: h.upsert, update: h.update },
     setterEvent: { create: h.eventCreate },
     instagramAccount: { findUnique: h.accountFind },
+    automation: { findUnique: h.automationFind },
     operationalEvent: { create: vi.fn().mockResolvedValue({}) },
   },
 }));
@@ -221,5 +223,104 @@ describe("keyword campaigns and the setter", () => {
     await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(true);
     h.fetchThread.mockResolvedValue([msg("outgoing", "hola!", 120), msg("incoming", "cambio", 0)]);
     await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+  });
+});
+
+describe("an account with its own settings and campaign hand-overs", () => {
+  const OPENING = "¡Hola, ana! 🙌 ¿Qué te gustaría mejorar ahora mismo?";
+  const OWN = {
+    SETTER_ACCOUNT_USERNAMES: "cuenta_prueba,cuenta_b",
+    SETTER_PROMPT__CUENTA_B: "prompt de B",
+    SETTER_DRY_RUN__CUENTA_B: "false",
+    SETTER_ALERT_TELEGRAM_CHAT_ID__CUENTA_B: "chat-de-B",
+    SETTER_DRYRUN_TELEGRAM_CHAT_ID__CUENTA_B: "revisor-de-B",
+  };
+  const handedOver = (overrides: Record<string, unknown> = {}) => ({
+    ...h.record,
+    sourceAutomationId: "auto1",
+    zernioConversationId: null,
+    createdAt: ago(11),
+    sentTexts: [OPENING],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    Object.assign(process.env, OWN);
+    h.accountFind.mockResolvedValue({ id: "acc1", provider: "ZERNIO", username: "cuenta_b", instagramId: "ig1", workspaceId: "w1", zernioAccountId: "za1", accessToken: "" });
+    h.automationFind.mockResolvedValue({ keywords: ["PALABRA"] });
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (key.endsWith("__CUENTA_B")) delete process.env[key];
+  });
+
+  it("without a template phrase, does not even read Zernio for conversations nobody handed over", async () => {
+    await processSetterReply(replyJob);
+    expect(h.fetchThread).not.toHaveBeenCalled();
+    expect(h.generateReply).not.toHaveBeenCalled();
+  });
+
+  it("answers a handed-over conversation, tells the model the keyword and saves Zernio's conversation id", async () => {
+    h.findUnique.mockResolvedValue(handedOver());
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 10, { sentVia: "api" }), msg("incoming", "perder grasa, llevo años igual", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["Te entiendo 🙌", "¿Desde cuándo te pasa?"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+
+    await processSetterReply(replyJob);
+
+    expect(h.upsert).not.toHaveBeenCalled();
+    expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ handover: expect.objectContaining({ keywords: ["PALABRA"] }) }));
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ zernioConversationId: "conv1" }) }));
+    expect(h.sendDirectMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the account's own alert chat when it hands off", async () => {
+    h.findUnique.mockResolvedValue(handedOver({ zernioConversationId: "conv1" }));
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 10, { sentVia: "api" }), msg("incoming", "tomo metformina, ¿puedo hacer ayuno?", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["Esto prefiero verlo contigo en persona."], accion: "pasar_a_humano", motivo: "medicación", fase: "fase 2" });
+
+    await processSetterReply(replyJob);
+
+    expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ target: "owner", config: expect.objectContaining({ alertTelegramChatId: "chat-de-B" }) }));
+  });
+
+  it("in dry run drafts its answer even after the campaign's fixed follow-up went out", async () => {
+    process.env.SETTER_DRY_RUN__CUENTA_B = "true";
+    h.findUnique.mockResolvedValue(handedOver({ zernioConversationId: "conv1" }));
+    h.fetchThread.mockResolvedValue([
+      msg("outgoing", OPENING, 10, { sentVia: "api" }),
+      msg("incoming", "perder grasa", 3),
+      msg("outgoing", "Te dejo aquí la agenda", 2, { sentVia: "api" }),
+    ]);
+    h.generateReply.mockResolvedValue({ mensajes: ["Te entiendo 🙌"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+
+    await processSetterReply(replyJob);
+
+    expect(h.generateReply.mock.calls[0][0].thread).toHaveLength(2);
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+    expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ target: "reviewer", config: expect.objectContaining({ dryRunTelegramChatId: "revisor-de-B" }) }));
+  });
+
+  it("the account's dry run defaults to on, whatever the general setting says", async () => {
+    delete process.env.SETTER_DRY_RUN__CUENTA_B;
+    expect(process.env.SETTER_DRY_RUN).toBe("false");
+    h.findUnique.mockResolvedValue({ id: "sc1" });
+    await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+    process.env.SETTER_DRY_RUN__CUENTA_B = "false";
+    await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(true);
+
+    delete process.env.SETTER_DRY_RUN__CUENTA_B;
+    h.findUnique.mockResolvedValue({ ...handedOver({ zernioConversationId: "conv1" }), sentTexts: ["¿Desde cuándo?"] });
+    h.fetchThread.mockResolvedValue([msg("incoming", "uf", 21 * 60), msg("outgoing", "¿Desde cuándo?", 21 * 60 - 1)]);
+    await processSetterReminder({ data: { accountConnectionId: "acc1", instagramAccountId: "ig1", participantId: "p1", setterConversationId: "sc1" } } as unknown as Job<never>);
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first account on the general settings", async () => {
+    h.accountFind.mockResolvedValue({ id: "acc1", provider: "ZERNIO", username: "cuenta_prueba", instagramId: "ig1", workspaceId: "w1", zernioAccountId: "za1", accessToken: "" });
+    h.fetchThread.mockResolvedValue([msg("outgoing", TEMPLATE, 120), msg("incoming", "hola", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["hola!"], accion: "seguir", motivo: "sigue", fase: "fase 1" });
+    await processSetterReply(replyJob);
+    expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ account: null, prompt: "prompt de prueba" }), handover: undefined }));
+    expect(h.sendDirectMessage).toHaveBeenCalledOnce();
   });
 });

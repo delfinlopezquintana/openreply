@@ -44,13 +44,18 @@ describe("setter enqueue from the Zernio webhook", () => {
     expect(h.add).not.toHaveBeenCalled();
   });
 
-  it("stays off without a prompt or a template phrase", async () => {
+  it("the web only needs the switch and the account list: prompts and phrases stay in the worker", async () => {
     delete process.env.SETTER_PROMPT;
-    await enqueueSetterFromZernio({ payload: incoming, account });
-    process.env.SETTER_PROMPT = "prompt de prueba";
     delete process.env.SETTER_TEMPLATE_PHRASE;
-    await enqueueSetterFromZernio({ payload: incoming, account });
-    expect(h.add).not.toHaveBeenCalled();
+    await expect(enqueueSetterFromZernio({ payload: incoming, account })).resolves.toBe(true);
+    process.env.SETTER_PROMPT = "prompt de prueba";
+    process.env.SETTER_TEMPLATE_PHRASE = "gracias por seguirme";
+  });
+
+  it("queues for every listed account, each with its own settings in the worker", async () => {
+    process.env.SETTER_ACCOUNT_USERNAMES = "cuenta_prueba,otra";
+    await enqueueSetterFromZernio({ payload: incoming, account: { ...account, id: "acc2", username: "otra" } });
+    expect(h.add).toHaveBeenCalledWith("setter-reply", expect.objectContaining({ accountConnectionId: "acc2" }), expect.anything());
   });
 
   it("never throws into the webhook", async () => {

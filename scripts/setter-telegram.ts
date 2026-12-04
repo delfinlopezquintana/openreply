@@ -6,6 +6,9 @@
  *   npx tsx scripts/setter-telegram.ts save owner        same, for the account owner
  *   npx tsx scripts/setter-telegram.ts test [owner]      send a test alert (default: reviewer)
  *
+ * Add --cuenta <usuario> to save or test one account's chats
+ * (SETTER_ALERT_TELEGRAM_CHAT_ID__<USUARIO>, …), as the per-account setup uses.
+ *
  * The bot token comes from ~/.secrets/telegram.env (SETTER_TELEGRAM_BOT_TOKEN=...).
  * Chat ids are saved in the same file. The token is never printed.
  */
@@ -14,11 +17,15 @@ import os from "node:os";
 import path from "node:path";
 import { loadLocalSecrets } from "./local-secrets";
 import { sendTelegram } from "@/lib/setter/telegram";
+import { accountEnvSuffix } from "@/lib/setter/config";
 
 const FILE = path.join(os.homedir(), ".secrets", "telegram.env");
 loadLocalSecrets("telegram");
 const token = process.env.SETTER_TELEGRAM_BOT_TOKEN;
-const VAR = { reviewer: "SETTER_DRYRUN_TELEGRAM_CHAT_ID", owner: "SETTER_ALERT_TELEGRAM_CHAT_ID" } as const;
+const accountIndex = process.argv.indexOf("--cuenta");
+const account = accountIndex > -1 ? process.argv[accountIndex + 1] : undefined;
+const suffix = account ? `__${accountEnvSuffix(account)}` : "";
+const VAR = { reviewer: `SETTER_DRYRUN_TELEGRAM_CHAT_ID${suffix}`, owner: `SETTER_ALERT_TELEGRAM_CHAT_ID${suffix}` } as const;
 
 type Update = { message?: { date: number; chat: { id: number; type: string; first_name?: string; username?: string } } };
 
@@ -43,7 +50,7 @@ function saveVar(name: string, value: string) {
 
 async function main() {
   if (!token) throw new Error(`Falta SETTER_TELEGRAM_BOT_TOKEN en ${FILE}.`);
-  const [command, who] = process.argv.slice(2);
+  const [command, who] = process.argv.slice(2).filter((a, i, all) => a !== "--cuenta" && all[i - 1] !== "--cuenta");
   const target = who === "owner" ? "owner" : "reviewer";
 
   if (command === "chats" || command === "save") {
@@ -55,7 +62,7 @@ async function main() {
     for (const c of chats) console.log(`- ${c.name || "(sin nombre)"}  ·  ${new Date(c.date * 1000).toLocaleString("es-ES")}`);
     if (command === "save") {
       saveVar(VAR[target], String(chats[0].id));
-      console.log(`Guardado el chat de ${chats[0].name || "la última persona"} como ${target === "owner" ? "dueña de la cuenta" : "revisor"}.`);
+      console.log(`Guardado el chat de ${chats[0].name || "la última persona"} como ${target === "owner" ? "dueña de la cuenta" : "revisor"} (${VAR[target]}).`);
     }
     return;
   }
@@ -68,7 +75,7 @@ async function main() {
     return;
   }
 
-  console.log("Uso: chats | save reviewer|owner | test [owner]");
+  console.log("Uso: chats | save reviewer|owner | test [owner]  [--cuenta <usuario>]");
 }
 
 main().catch((error) => {

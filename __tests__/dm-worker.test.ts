@@ -111,6 +111,12 @@ vi.mock("@/lib/ops/worker-health", () => ({
   recordWorkerAlert: vi.fn(),
 }));
 
+const { mockRegisterHandover } = vi.hoisted(() => ({ mockRegisterHandover: vi.fn() }));
+vi.mock("@/lib/setter/campaign", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/setter/campaign")>()),
+  registerCampaignHandover: mockRegisterHandover,
+}));
+
 vi.mock("@/lib/queue/client", () => ({
   getDMQueue: () => ({
     add: mockQueueAdd,
@@ -1846,6 +1852,41 @@ describe("DM Worker — wait for a reply", () => {
       "auto_789",
       "EX",
       expect.any(Number)
+    );
+  });
+
+  it("leaves the setter out of plain wait-for-a-reply campaigns", async () => {
+    const processor = getProcessor();
+    await processor(createMockJob());
+    await processor(messageJob());
+    expect(mockRegisterHandover).not.toHaveBeenCalled();
+  });
+
+  it("hands a comment's conversation to the setter, keeping the fixed reveal as the fallback", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([{ ...awaitAutomation, openingDmHandToSetter: true }]);
+    const processor = getProcessor();
+    await processor(createMockJob());
+
+    expect(mockSendPrivateReply).toHaveBeenCalledOnce();
+    expect(mockRedisAwaitSet).toHaveBeenCalledWith("await-reply:ig_456:commenter_999", "auto_789", "EX", expect.any(Number));
+    expect(mockRegisterHandover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        participantId: "commenter_999",
+        automationId: "auto_789",
+        openingText: "Hola commenter_user, ¿qué te gustaría mejorar de tu vida?",
+        account: expect.objectContaining({ instagramId: "ig_456" }),
+      })
+    );
+  });
+
+  it("hands a DM keyword's conversation to the setter too", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([{ ...awaitAutomation, openingDmHandToSetter: true }]);
+    const processor = getProcessor();
+    await processor(messageJob());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+    expect(mockRegisterHandover).toHaveBeenCalledWith(
+      expect.objectContaining({ participantId: "commenter_999", automationId: "auto_789", keyword: expect.anything() })
     );
   });
 

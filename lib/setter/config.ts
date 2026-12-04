@@ -7,7 +7,8 @@
  *   SETTER_ACCOUNT_USERNAMES=a,b        Instagram usernames the setter may answer for
  *   SETTER_DRY_RUN=false                default true: draft replies, never DM anyone
  *   SETTER_PROMPT / SETTER_PROMPT_PATH  system prompt text, or a file with it (required)
- *   SETTER_TEMPLATE_PHRASE=...          phrase that marks the owner's opening message (required)
+ *   SETTER_TEMPLATE_PHRASE=...          phrase that marks the owner's opening message
+ *                                       (manual mode only; campaigns can hand over without it)
  *   SETTER_OWNER_NAME / SETTER_CONTACT_LABEL   names used in the transcript
  *   SETTER_CALENDAR_URL=...             replaces [ENLACE_AGENDA] in the prompt
  *   SETTER_REMINDER_AFTER_LINK / SETTER_REMINDER_NO_REPLY   reminder texts
@@ -20,21 +21,31 @@
  *   SETTER_ALERT_PHONE / SETTER_ALERT_CALLMEBOT_KEY     owner's WhatsApp alerts (CallMeBot)
  *   SETTER_DRYRUN_PHONE / SETTER_DRYRUN_CALLMEBOT_KEY   reviewer's WhatsApp (CallMeBot)
  *   ANTHROPIC_API_KEY                   read by the Anthropic SDK
+ *
+ * Per-account settings: the same names with "__" and the account's username in
+ * capitals ("." and other symbols become "_"), e.g. SETTER_PROMPT__MY_ACCOUNT.
+ * An account with any such variable takes its content (prompt, phrase, names,
+ * links, reminder texts, alert chats, dry run) only from its own variables and
+ * never from the general ones, so one account's prompt can't leak into
+ * another's. Its dry run defaults to true. Model, effort, alert provider, bot
+ * token and timings fall back to the general values. SETTER_ENABLED and
+ * SETTER_ACCOUNT_USERNAMES are always general. Accounts without their own
+ * variables use the general ones exactly as before.
  */
 
-function flag(name: string, fallback: boolean): boolean {
-  const value = process.env[name]?.trim().toLowerCase();
-  if (!value) return fallback;
-  return ["1", "true", "yes", "on"].includes(value);
+function isOn(value: string | undefined, fallback: boolean): boolean {
+  const v = value?.trim().toLowerCase();
+  if (!v) return fallback;
+  return ["1", "true", "yes", "on"].includes(v);
 }
 
-function num(name: string, fallback: number): number {
-  const value = Number(process.env[name]);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
+function positive(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-function text(name: string, fallback = ""): string {
-  return process.env[name]?.trim() || fallback;
+function clean(value: string | undefined, fallback = ""): string {
+  return value?.trim() || fallback;
 }
 
 export type SetterEffort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -42,6 +53,8 @@ export type SetterEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface SetterConfig {
   enabled: boolean;
   accountUsernames: string[];
+  /** Account whose own variables were used, or null for the general ones. */
+  account: string | null;
   dryRun: boolean;
   prompt: string;
   promptPath: string;
@@ -71,52 +84,90 @@ export interface SetterConfig {
 const ALERT_PROVIDERS = ["log", "callmebot", "telegram"] as const;
 const EFFORTS: SetterEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
-export function getSetterConfig(): SetterConfig {
-  const effort = text("SETTER_EFFORT", "medium") as SetterEffort;
-  const minHours = num("SETTER_REMINDER_MIN_HOURS", 20);
-  const maxHours = Math.max(minHours, num("SETTER_REMINDER_MAX_HOURS", 22));
+export function normalizeUsername(username: string): string {
+  return username.trim().replace(/^@/, "").toLowerCase();
+}
+
+/** Env-name suffix for an account: "nahum.melgar" → "NAHUM_MELGAR". */
+export function accountEnvSuffix(username: string): string {
+  return normalizeUsername(username).toUpperCase().replace(/[^A-Z0-9]/g, "_");
+}
+
+/** True when the account has at least one non-empty SETTER_*__<SUFFIX> variable. */
+export function hasAccountSettings(username: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const suffix = `__${accountEnvSuffix(username)}`;
+  return Object.keys(env).some((key) => key.startsWith("SETTER_") && key.endsWith(suffix) && Boolean(env[key]?.trim()));
+}
+
+type Read = (name: string) => string | undefined;
+
+/**
+ * Setter settings, for one account when `username` is given. Without a
+ * username, or for an account without its own variables, the general ones.
+ */
+export function getSetterConfig(username?: string | null): SetterConfig {
+  const general: Read = (name) => process.env[name];
+  const own = Boolean(username) && hasAccountSettings(username as string);
+  const suffix = own ? accountEnvSuffix(username as string) : "";
+  // Content: the account's own variables only. Shared: the account's, else the general one.
+  const content: Read = own ? (name) => process.env[`${name}__${suffix}`] : general;
+  const shared: Read = own ? (name) => process.env[`${name}__${suffix}`]?.trim() || general(name) : general;
+
+  const effort = clean(shared("SETTER_EFFORT"), "medium") as SetterEffort;
+  const minHours = positive(shared("SETTER_REMINDER_MIN_HOURS"), 20);
+  const maxHours = Math.max(minHours, positive(shared("SETTER_REMINDER_MAX_HOURS"), 22));
+  const bubbleDelay = shared("SETTER_BUBBLE_DELAY_MS");
   return {
-    enabled: flag("SETTER_ENABLED", false),
-    accountUsernames: text("SETTER_ACCOUNT_USERNAMES")
+    enabled: isOn(general("SETTER_ENABLED"), false),
+    accountUsernames: clean(general("SETTER_ACCOUNT_USERNAMES"))
       .split(",")
-      .map((u) => u.trim().replace(/^@/, "").toLowerCase())
+      .map(normalizeUsername)
       .filter(Boolean),
-    dryRun: flag("SETTER_DRY_RUN", true),
+    account: own ? normalizeUsername(username as string) : null,
+    dryRun: isOn(content("SETTER_DRY_RUN"), true),
     // Railway and Vercel store multi-line values as typed; also accept "\n" escapes.
-    prompt: (process.env.SETTER_PROMPT ?? "").replace(/\\n/g, "\n").trim(),
-    promptPath: text("SETTER_PROMPT_PATH"),
-    templatePhrase: text("SETTER_TEMPLATE_PHRASE"),
-    ownerName: text("SETTER_OWNER_NAME", "la cuenta"),
-    contactLabel: text("SETTER_CONTACT_LABEL", "Persona"),
-    calendarUrl: text("SETTER_CALENDAR_URL"),
-    reminderAfterLink: text("SETTER_REMINDER_AFTER_LINK", "¿pudiste ver algún hueco? sin prisa"),
-    reminderNoReply: text("SETTER_REMINDER_NO_REPLY", "¿todo bien? sin prisa, cuando te apetezca me cuentas"),
-    model: text("SETTER_MODEL", "claude-opus-5-5"),
+    prompt: (content("SETTER_PROMPT") ?? "").replace(/\\n/g, "\n").trim(),
+    promptPath: clean(content("SETTER_PROMPT_PATH")),
+    templatePhrase: clean(content("SETTER_TEMPLATE_PHRASE")),
+    ownerName: clean(content("SETTER_OWNER_NAME"), "la cuenta"),
+    contactLabel: clean(content("SETTER_CONTACT_LABEL"), "Persona"),
+    calendarUrl: clean(content("SETTER_CALENDAR_URL")),
+    reminderAfterLink: clean(content("SETTER_REMINDER_AFTER_LINK"), "¿pudiste ver algún hueco? sin prisa"),
+    reminderNoReply: clean(content("SETTER_REMINDER_NO_REPLY"), "¿todo bien? sin prisa, cuando te apetezca me cuentas"),
+    model: clean(shared("SETTER_MODEL"), "claude-opus-5-5"),
     effort: EFFORTS.includes(effort) ? effort : "medium",
-    debounceMs: num("SETTER_DEBOUNCE_MS", 60_000),
-    bubbleDelayMs: process.env.SETTER_BUBBLE_DELAY_MS === "0" ? 0 : num("SETTER_BUBBLE_DELAY_MS", 2_500),
+    debounceMs: positive(shared("SETTER_DEBOUNCE_MS"), 60_000),
+    bubbleDelayMs: bubbleDelay?.trim() === "0" ? 0 : positive(bubbleDelay, 2_500),
     reminderMinHours: Math.min(minHours, 23),
     reminderMaxHours: Math.min(maxHours, 23),
-    alertProvider: ALERT_PROVIDERS.find((p) => p === text("SETTER_ALERT_PROVIDER").toLowerCase()) ?? "log",
-    alertPhone: text("SETTER_ALERT_PHONE") || undefined,
-    alertCallmebotKey: text("SETTER_ALERT_CALLMEBOT_KEY") || undefined,
-    dryRunPhone: text("SETTER_DRYRUN_PHONE") || undefined,
-    dryRunCallmebotKey: text("SETTER_DRYRUN_CALLMEBOT_KEY") || undefined,
-    telegramBotToken: text("SETTER_TELEGRAM_BOT_TOKEN") || undefined,
-    alertTelegramChatId: text("SETTER_ALERT_TELEGRAM_CHAT_ID") || undefined,
-    dryRunTelegramChatId: text("SETTER_DRYRUN_TELEGRAM_CHAT_ID") || undefined,
+    alertProvider: ALERT_PROVIDERS.find((p) => p === clean(shared("SETTER_ALERT_PROVIDER")).toLowerCase()) ?? "log",
+    alertPhone: clean(content("SETTER_ALERT_PHONE")) || undefined,
+    alertCallmebotKey: clean(content("SETTER_ALERT_CALLMEBOT_KEY")) || undefined,
+    dryRunPhone: clean(content("SETTER_DRYRUN_PHONE")) || undefined,
+    dryRunCallmebotKey: clean(content("SETTER_DRYRUN_CALLMEBOT_KEY")) || undefined,
+    telegramBotToken: clean(shared("SETTER_TELEGRAM_BOT_TOKEN")) || undefined,
+    alertTelegramChatId: clean(content("SETTER_ALERT_TELEGRAM_CHAT_ID")) || undefined,
+    dryRunTelegramChatId: clean(content("SETTER_DRYRUN_TELEGRAM_CHAT_ID")) || undefined,
   };
 }
 
+function listed(username: string | null | undefined, config: SetterConfig): username is string {
+  return config.enabled && Boolean(username) && config.accountUsernames.includes(normalizeUsername(username as string));
+}
+
 /**
- * True when the setter may act for this Instagram account. A setter without a
- * prompt or a template phrase never acts, so a half-done setup stays harmless.
+ * The webhook (web) side: whether to queue setter jobs for this account. Only
+ * the switch and the account list are needed there; the worker checks the rest.
  */
-export function setterEnabledFor(
-  username: string | null | undefined,
-  config: SetterConfig = getSetterConfig()
-): boolean {
-  if (!config.enabled || !username) return false;
-  if (!config.templatePhrase || !(config.prompt || config.promptPath)) return false;
-  return config.accountUsernames.includes(username.replace(/^@/, "").toLowerCase());
+export function setterListedFor(username: string | null | undefined, config: SetterConfig = getSetterConfig(username)): boolean {
+  return listed(username, config);
+}
+
+/**
+ * The worker side: whether the setter may answer for this account. A setter
+ * without a prompt never acts, so a half-done setup stays harmless. Taking on
+ * a conversation by hand additionally needs the template phrase (see decide).
+ */
+export function setterActiveFor(username: string | null | undefined, config: SetterConfig = getSetterConfig(username)): boolean {
+  return listed(username, config) && Boolean(config.prompt || config.promptPath);
 }

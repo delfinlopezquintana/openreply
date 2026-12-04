@@ -30,6 +30,7 @@ import {
   type SetterReplyJob,
 } from "./client";
 import { processSetterReminder, processSetterReply, setterOwnsConversation } from "@/lib/setter/worker";
+import { handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
 import { prisma } from "@/lib/db/client";
 import {
   MetaApiError,
@@ -286,6 +287,15 @@ async function sendRevealDirectMessage({
 
 function connectionScope(data: DmQueueJob) {
   return data.accountConnectionId ? { instagramAccountId: data.accountConnectionId } : {};
+}
+
+/** Provider message id of a send, when it returned one. */
+function sentMessageId(result: unknown): string | null {
+  if (result && typeof result === "object" && "message_id" in result) {
+    const id = (result as { message_id?: unknown }).message_id;
+    return id === undefined || id === null ? null : String(id);
+  }
+  return null;
 }
 
 async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
@@ -680,21 +690,35 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     let delivered = false;
     try {
       if (awaitReply) {
-        await sendPrivateReply({
+        const openingText = renderMessageWithoutLink({
+          message: automation.openingDmMessage as string,
+          commenterName,
+        });
+        const sent = await sendPrivateReply({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
           commentId: commentId,
-          message: renderMessageWithoutLink({
-            message: automation.openingDmMessage as string,
-            commenterName,
-          }),
+          message: openingText,
           postId: mediaId,
         });
+        // Kept even when the setter takes over: it is the fallback if the
+        // setter is off or in dry run when the person writes back.
         await markAwaitingReply(getRedisConnection(), {
           instagramAccountId: automation.instagramAccount.instagramId,
           userId: commenterId,
           automationId: automation.id,
         });
+        if (handsOverToSetter(automation)) {
+          await registerCampaignHandover({
+            account: automation.instagramAccount,
+            participantId: commenterId,
+            participantUsername: commenterName,
+            automationId: automation.id,
+            keyword: matchResult.matchedKeyword,
+            openingText,
+            openingMessageId: sentMessageId(sent),
+          });
+        }
       } else if (useOpeningDm) {
         const openingText = renderMessageWithTracking({
           message: automation.openingDmMessage as string,
@@ -1510,20 +1534,32 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
 
     try {
       if (usesAwaitReply(automation)) {
-        await sendDirectMessage({
+        const openingText = renderMessageWithoutLink({
+          message: automation.openingDmMessage as string,
+          commenterName,
+        });
+        const sent = await sendDirectMessage({
           context: accessToken,
           instagramAccountId: automation.instagramAccount.instagramId,
           userId: senderId,
-          message: renderMessageWithoutLink({
-            message: automation.openingDmMessage as string,
-            commenterName,
-          }),
+          message: openingText,
         });
         await markAwaitingReply(getRedisConnection(), {
           instagramAccountId: automation.instagramAccount.instagramId,
           userId: senderId,
           automationId: automation.id,
         });
+        if (handsOverToSetter(automation)) {
+          await registerCampaignHandover({
+            account: automation.instagramAccount,
+            participantId: senderId,
+            participantUsername: commenterName,
+            automationId: automation.id,
+            keyword: matchResult.matchedKeyword,
+            openingText,
+            openingMessageId: sentMessageId(sent),
+          });
+        }
       } else if (sendFollowPrompt) {
         const promptText = renderMessageWithoutLink({
           message:

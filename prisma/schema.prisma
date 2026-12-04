@@ -208,6 +208,10 @@ model Automation {
   // Send the opening DM as plain text and deliver the reveal (dmMessage +
   // link buttons) when the person writes back, instead of on a button tap.
   openingDmAwaitReply  Boolean @default(false)
+  // With openingDmAwaitReply: when the person writes back, the AI setter takes
+  // the conversation instead of the reveal (if the setter is live for the
+  // account; otherwise the reveal goes out as usual).
+  openingDmHandToSetter Boolean @default(false)
   linkButtonLabel      String?
   requireFollow           Boolean @default(false)
   followPromptMessage     String?
@@ -449,14 +453,18 @@ enum SetterStatus {
   CLOSED           // conversation finished; nothing else is sent
 }
 
-/// One row per conversation the setter has taken on. A conversation is taken
-/// on only when the owner's last message contains the template phrase.
+/// One row per conversation the setter has taken on: when the owner's last
+/// message contains the template phrase, or when a campaign that hands over to
+/// the setter sends its opening DM (sourceAutomationId).
 model SetterConversation {
   id                   String       @id @default(cuid())
   instagramAccountId   String       /// InstagramAccount.id
   participantId        String       /// Instagram-scoped user id
   participantUsername  String?
   zernioConversationId String?
+  /// Automation.id of the campaign that handed the conversation over; null
+  /// when the owner opened it by hand with the template phrase.
+  sourceAutomationId   String?
   status               SetterStatus @default(ACTIVE)
   phase                String?
   statusReason         String?

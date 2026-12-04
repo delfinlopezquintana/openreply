@@ -399,6 +399,7 @@
   "Your opening DM needs a message and a button label.": "Для первого сообщения нужны текст и надпись на кнопке.",
   "Your opening DM needs a message.": "Для первого сообщения нужен текст.",
   "Wait for their reply instead of a button: the link DM goes out when they write back.": "Ждать ответа вместо кнопки: сообщение со ссылкой уйдёт, когда человек ответит.",
+  "Hand over to the AI setter when they reply. If the setter is off or in test mode for this account, the link DM goes out as usual.": "Передать ИИ-сеттеру, когда человек ответит. Если сеттер выключен или в тестовом режиме для этого аккаунта, сообщение со ссылкой уйдёт как обычно.",
   "Your opening message…": "Ваше первое сообщение…",
   "Zernio API key": "API-ключ Zernio",
   "Zernio profile": "Профиль Zernio",

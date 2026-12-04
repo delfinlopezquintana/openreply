@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDMQueue, getRedisConnection, SETTER_REPLY_JOB_NAME } from "@/lib/queue/client";
-import { getSetterConfig, setterEnabledFor } from "./config";
+import { getSetterConfig, setterListedFor } from "./config";
 
 const incomingMessageSchema = z.object({
   event: z.literal("message.received"),
@@ -26,7 +26,7 @@ export async function rememberedConversationId(accountConnectionId: string, part
 
 /**
  * Called from the Zernio webhook for every event. Queues a debounced setter
- * job for incoming DMs on accounts the setter is enabled for. Never throws:
+ * job for incoming DMs on accounts listed for the setter. Never throws:
  * a setter problem must not make Zernio redeliver campaign events.
  */
 export async function enqueueSetterFromZernio({
@@ -37,8 +37,10 @@ export async function enqueueSetterFromZernio({
   account: { id: string; instagramId: string; username: string };
 }): Promise<boolean> {
   try {
-    const config = getSetterConfig();
-    if (!setterEnabledFor(account.username, config)) return false;
+    // The web only needs the switch and the account list; the worker checks the
+    // prompt, the template phrase and the account's own settings.
+    const config = getSetterConfig(account.username);
+    if (!setterListedFor(account.username, config)) return false;
     const parsed = incomingMessageSchema.safeParse(payload);
     if (!parsed.success || parsed.data.metadata?.postbackPayload) return false;
     const { message, conversation } = parsed.data;

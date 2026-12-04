@@ -19,6 +19,8 @@ export interface SetterState {
   createdAt: Date;
   sentMessageIds: string[];
   sentTexts: string[];
+  /** Campaign that handed the conversation over; null when the owner opened it by hand. */
+  sourceAutomationId?: string | null;
 }
 
 export type SetterDecision =
@@ -44,7 +46,9 @@ function isOwnerTyped(message: ThreadMessage, state: SetterState | null): boolea
 /**
  * Decide what the setter does after the person wrote.
  *
- * - Not taken on yet: only start when the owner's last message is the template.
+ * - Not taken on yet: only start when the owner's last message is the template
+ *   (never without a template phrase: campaigns register their conversations
+ *   when they send the opening DM, so those arrive here already taken on).
  * - Taken on: stop for good if the owner typed something after the setter took
  *   the conversation (the owner is talking now).
  * - Never answer when the newest message is already outgoing.
@@ -69,6 +73,7 @@ export function decide({
   if (state && state.status !== "ACTIVE") return { action: "ignore", reason: `status_${state.status.toLowerCase()}` };
 
   if (!state) {
+    if (!templatePhrase.trim()) return { action: "ignore", reason: "no_template" };
     const lastOutgoing = [...thread].reverse().find((m) => m.direction === "outgoing");
     if (!lastOutgoing || !isOwnerTyped(lastOutgoing, null) || !containsTemplate(lastOutgoing.text, templatePhrase)) {
       return { action: "ignore", reason: "no_template" };
@@ -93,6 +98,17 @@ export function decide({
   }
 
   return { action: "reply", start: !state };
+}
+
+/**
+ * The thread without the automated messages at its end. In dry run a campaign
+ * still sends its fixed follow-up, which would otherwise look like an answer
+ * already given; the draft is what the setter would have said instead.
+ */
+export function withoutTrailingAutomated(thread: ThreadMessage[]): ThreadMessage[] {
+  let end = thread.length;
+  while (end > 0 && thread[end - 1].direction === "outgoing" && thread[end - 1].sentVia) end--;
+  return thread.slice(0, end);
 }
 
 /** Last incoming message time, used for the 24 h window and the reminder. */

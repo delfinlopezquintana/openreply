@@ -41,6 +41,8 @@ const createAutomationSchema = z
     openingDmMessage: z.string().max(1000).optional().nullable(),
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     openingDmAwaitReply: z.boolean().optional().default(false),
+    // With openingDmAwaitReply: the AI setter takes the reply instead of the reveal.
+    openingDmHandToSetter: z.boolean().optional().default(false),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
     followPromptMessage: z.string().max(1000).optional().nullable(),
@@ -106,6 +108,7 @@ const updateAutomationSchema = z.object({
   openingDmMessage: z.string().max(1000).optional().nullable(),
   openingDmButtonLabel: z.string().max(64).optional().nullable(),
   openingDmAwaitReply: z.boolean().optional(),
+  openingDmHandToSetter: z.boolean().optional(),
   linkButtonLabel: z.string().max(20).optional().nullable(),
   requireFollow: z.boolean().optional(),
   followPromptMessage: z.string().max(1000).optional().nullable(),
@@ -395,6 +398,8 @@ export async function POST(request: NextRequest) {
         ? parsed.data.openingDmButtonLabel || null
         : null,
       openingDmAwaitReply: openingDmEnabled && parsed.data.openingDmAwaitReply,
+      openingDmHandToSetter:
+        openingDmEnabled && parsed.data.openingDmAwaitReply && parsed.data.openingDmHandToSetter,
       linkButtonLabel: parsed.data.linkButtonLabel || null,
       requireFollow: parsed.data.requireFollow,
       followPromptMessage: parsed.data.requireFollow
@@ -519,7 +524,10 @@ export async function PATCH(request: NextRequest) {
     automationData.openingDmMessage = null;
     automationData.openingDmButtonLabel = null;
     automationData.openingDmAwaitReply = false;
+    automationData.openingDmHandToSetter = false;
   }
+  // Handing over to the setter only exists on top of "wait for a reply".
+  if (automationData.openingDmAwaitReply === false) automationData.openingDmHandToSetter = false;
   if (automationData.requireFollow === false) {
     automationData.followPromptMessage = null;
     automationData.followPromptButtonLabel = null;

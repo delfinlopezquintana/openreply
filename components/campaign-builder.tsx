@@ -44,6 +44,7 @@ interface LoadedCampaign {
   openingDmMessage: string | null;
   openingDmButtonLabel: string | null;
   openingDmAwaitReply?: boolean;
+  openingDmHandToSetter?: boolean;
   linkButtonLabel: string | null;
   requireFollow: boolean;
   followPromptMessage: string | null;
@@ -171,6 +172,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [openingDmMessage, setOpeningDmMessage] = useState("");
   const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
   const [openingDmAwaitReply, setOpeningDmAwaitReply] = useState(false);
+  const [openingDmHandToSetter, setOpeningDmHandToSetter] = useState(false);
 
   const [dmMessage, setDmMessage] = useState("");
   const [linkOpen, setLinkOpen] = useState(false);
@@ -278,6 +280,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setOpeningDmMessage(c.openingDmMessage ?? "");
         setOpeningDmButtonLabel(c.openingDmButtonLabel ?? "");
         setOpeningDmAwaitReply(c.openingDmAwaitReply ?? false);
+        setOpeningDmHandToSetter(c.openingDmHandToSetter ?? false);
         setDmMessage(c.dmMessage);
         setLinkButtonLabel(c.linkButtonLabel ?? "Open link");
         setIsActive(c.isActive);
@@ -423,6 +426,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
       openingDmButtonLabel: openingDmEnabled && !openingDmAwaitReply ? openingDmButtonLabel : null,
       openingDmAwaitReply: openingDmEnabled && openingDmAwaitReply,
+      openingDmHandToSetter: openingDmEnabled && openingDmAwaitReply && openingDmHandToSetter,
       publicReplyEnabled,
       publicReplyMessages: publicReplyEnabled
         ? publicReplyMessages.map((m) => m.trim()).filter(Boolean)
@@ -850,6 +854,19 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                     {t("Wait for their reply instead of a button: the link DM goes out when they write back.")}
                   </span>
                 </label>
+                {openingDmAwaitReply && (
+                  <label className="ml-5 flex items-start gap-2 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      checked={openingDmHandToSetter}
+                      onChange={(e) => setOpeningDmHandToSetter(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      {t("Hand over to the AI setter when they reply. If the setter is off or in test mode for this account, the link DM goes out as usual.")}
+                    </span>
+                  </label>
+                )}
                 {!openingDmAwaitReply && (
                   <input
                     value={openingDmButtonLabel}

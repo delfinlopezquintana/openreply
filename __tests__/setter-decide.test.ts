@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { containsTemplate, decide, insideMessagingWindow, reminderAt, type SetterState } from "@/lib/setter/decide";
+import {
+  containsTemplate,
+  decide,
+  insideMessagingWindow,
+  reminderAt,
+  withoutTrailingAutomated,
+  type SetterState,
+} from "@/lib/setter/decide";
 import { normalizeThread, type ThreadMessage } from "@/lib/setter/thread";
 import { cleanReply, renderTranscript } from "@/lib/setter/brain";
 
@@ -128,5 +135,63 @@ describe("setter thread and reply shaping", () => {
     expect(reply.mensajes).toEqual(["uno", "dos", "tres"]);
     expect(() => cleanReply({ mensajes: [" "], accion: "seguir", motivo: "m", fase: "f" })).toThrow();
     expect(cleanReply({ mensajes: [], accion: "no_contestar", motivo: "spam", fase: "f" }).mensajes).toEqual([]);
+  });
+});
+
+describe("setter without a template phrase (campaign hand-over only)", () => {
+  it("never takes on a conversation by hand: an empty phrase would match everything", () => {
+    const thread = [msg("outgoing", "hola", 120), msg("incoming", "hola!", 5)];
+    expect(decide({ ...base, templatePhrase: "", state: null, thread })).toEqual({ action: "ignore", reason: "no_template" });
+  });
+
+  it("answers a conversation a campaign handed over", () => {
+    const thread = [msg("outgoing", "¿qué te gustaría mejorar?", 10, { sentVia: "api" }), msg("incoming", "perder grasa", 5)];
+    const state = active({ createdAt: minutesAgo(11), sourceAutomationId: "auto1" });
+    expect(decide({ ...base, templatePhrase: "", state, thread })).toEqual({ action: "reply", start: false });
+  });
+
+  it("does not mistake the campaign's opening DM for the owner typing, even without sentVia", () => {
+    const opening = "¡Hola! ¿Qué te gustaría mejorar?";
+    const thread = [msg("outgoing", opening, 10), msg("incoming", "perder grasa", 5)];
+    const state = active({ createdAt: minutesAgo(11), sentTexts: [opening], sourceAutomationId: "auto1" });
+    expect(decide({ ...base, templatePhrase: "", state, thread })).toEqual({ action: "reply", start: false });
+  });
+
+  it("still steps aside for good when the owner types after the hand-over", () => {
+    const opening = "¿Qué te gustaría mejorar?";
+    const thread = [msg("outgoing", opening, 10, { sentVia: "api" }), msg("incoming", "perder grasa", 8), msg("outgoing", "te escribo yo", 6), msg("incoming", "vale", 5)];
+    const state = active({ createdAt: minutesAgo(11), sentTexts: [opening], sourceAutomationId: "auto1" });
+    expect(decide({ ...base, templatePhrase: "", state, thread })).toEqual({ action: "takeover", reason: "owner_typed" });
+  });
+});
+
+describe("dry-run drafts after a campaign's fixed follow-up", () => {
+  it("drops only the automated messages at the end of the thread", () => {
+    const thread = [
+      msg("outgoing", "pregunta", 10, { sentVia: "api" }),
+      msg("incoming", "respuesta", 5),
+      msg("outgoing", "te dejo el enlace", 4, { sentVia: "api" }),
+    ];
+    expect(withoutTrailingAutomated(thread).map((m) => m.text)).toEqual(["pregunta", "respuesta"]);
+    const typed = [...thread.slice(0, 2), msg("outgoing", "te escribo yo", 3)];
+    expect(withoutTrailingAutomated(typed)).toHaveLength(3);
+  });
+});
+
+describe("transcript of a handed-over conversation", () => {
+  it("marks only the owner's hand-typed messages", () => {
+    const opening = "¿Qué te gustaría mejorar?";
+    const thread = [
+      msg("outgoing", "hace tiempo te escribí yo", 60 * 24 * 30),
+      msg("outgoing", "aquí tienes la guía", 60 * 24 * 20, { sentVia: "api" }),
+      msg("outgoing", opening, 10),
+      msg("incoming", "perder grasa", 5),
+    ];
+    const handover = { keywords: ["PALABRA"], state: { sentMessageIds: [], sentTexts: [opening] } };
+    const text = renderTranscript({ thread, now, ownerName: "Cuenta", contactLabel: "Persona", handover });
+    expect(text.match(/Cuenta \(a mano\)/g)).toHaveLength(1);
+    expect(text).toContain("Cuenta (a mano) (hace 30 días): hace tiempo te escribí yo");
+    // Manual mode keeps the transcript exactly as before.
+    expect(renderTranscript({ thread, now, ownerName: "Cuenta", contactLabel: "Persona" })).not.toContain("(a mano)");
   });
 });
