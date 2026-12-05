@@ -2,11 +2,16 @@
  * Try the setter's voice without Instagram: runs invented conversations
  * through Claude and prints what it would answer. Sends nothing to anyone.
  *
- *   npx tsx scripts/setter-simulate.ts --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>]
+ *   npx tsx scripts/setter-simulate.ts --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>] [--lecciones <lecciones.json>]
  *
  * - config.env: the account's setter settings. With --cuenta, the per-account
  *   variables (SETTER_PROMPT_PATH__<USUARIO>, …) are used, as in production. A
- *   relative prompt path is looked up next to the env file, then in the repo root.
+ *   relative prompt or knowledge path (SETTER_KNOWLEDGE_PATH__<USUARIO>) is looked
+ *   up next to the env file, then in the repo root.
+ * - lecciones.json (optional): learned rules and examples, as the reviewer saves them:
+ *   [{ "kind": "RULE", "text": "..." }, { "kind": "EXAMPLE", "text": "situación", "reply": "respuesta" }].
+ * - Free slots of the Calendly links: real ones with SETTER_CALENDLY_TOKEN__<USUARIO> (in the env
+ *   file or ~/.secrets/calendly.env), or invented ones with --huecos-de-prueba.
  * - escenarios.json, two kinds of entries:
  *   - Single reply (manual mode): "name": [{ "de": "cuenta" | "persona", "texto": "...", "hace_min": 30 }].
  *     An optional "_plantilla" string replaces "{{plantilla}}" in any turn.
@@ -25,6 +30,38 @@ import { loadEnvFile, loadLocalSecrets } from "./local-secrets";
 import { generateReply, type SetterHandover, type SetterReply } from "@/lib/setter/brain";
 import { accountEnvSuffix, getSetterConfig } from "@/lib/setter/config";
 import type { ThreadMessage } from "@/lib/setter/thread";
+import type { SetterLessonText } from "@/lib/setter/lessons";
+import type { SlotLookup } from "@/lib/setter/brain";
+import { formatSlots, slotLookupFor, validTimeZone } from "@/lib/setter/calendly";
+
+/** Agenda lookups made during the last reply, to show them in the output. */
+const slotCalls: string[] = [];
+
+/** Invented free slots for the next weekdays, Madrid time (winter, UTC+1). */
+function inventedSlots(now = new Date()): string[] {
+  const out: string[] = [];
+  const times = [[10, 0], [10, 30], [11, 30], [12, 0], [17, 30], [18, 0], [18, 30], [19, 30]];
+  for (let d = 1; out.length < 60 && d < 20; d++) {
+    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + d));
+    if (day.getUTCDay() === 0 || day.getUTCDay() === 6) continue;
+    times.forEach(([h, m], i) => {
+      if ((d + i) % 3 === 0) return; // some slots taken
+      out.push(new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h - 1, m)).toISOString());
+    });
+  }
+  return out;
+}
+
+function tracked(slots: SlotLookup | undefined): SlotLookup | undefined {
+  if (!slots) return undefined;
+  return {
+    links: slots.links,
+    lookup: async (placeholder, timeZone) => {
+      slotCalls.push(`${placeholder} (${timeZone})`);
+      return slots.lookup(placeholder, timeZone);
+    },
+  };
+}
 
 type Turn = { de: "cuenta" | "persona"; texto: string; hace_min?: number };
 type Conversation = { persona: string[]; usuario?: string; apertura?: string; palabra?: string };
@@ -65,16 +102,26 @@ function quoted(text: string) {
 }
 
 function printReply(reply: SetterReply) {
+  if (slotCalls.length) print(`> _Consulta la agenda: ${slotCalls.splice(0).join(", ")}_`);
   for (const bubble of reply.mensajes) print(`> **Setter:** ${quoted(bubble)}`);
   print(`>`);
-  print(`> _${reply.accion} · ${reply.fase} · ${reply.motivo}_`);
+  const program = reply.programa && reply.programa !== "sin_decidir" ? ` · programa: ${reply.programa}` : "";
+  print(`> _${reply.accion} · ${reply.fase}${program} · ${reply.motivo}_`);
+  if (reply.hueco) {
+    const h = reply.hueco;
+    print(`> _Para agendar: ${h.disponibilidad || "sin disponibilidad"} · ${h.zona_horaria || "sin zona horaria"} · ${h.correo || "sin correo"}_`);
+  }
+  if (reply.avisar) print(`> _Aviso para la cuenta: ${reply.avisar}_`);
+  if (reply.llamada_reservada) print(`> _Llamada reservada_`);
 }
 
 async function runConversation(
   name: string,
   conv: Conversation,
   defaults: { apertura: string; palabra: string },
-  config: ReturnType<typeof getSetterConfig>
+  config: ReturnType<typeof getSetterConfig>,
+  lessons: SetterLessonText[],
+  slots: SlotLookup | undefined
 ) {
   const username = conv.usuario ?? "prueba";
   const opening = (conv.apertura ?? defaults.apertura).replace(/\{username\}/g, username);
@@ -95,14 +142,14 @@ async function runConversation(
     thread.push({ id: `sim${seq++}`, direction: "incoming", text, createdAt: at(2), sentVia: null, hasAttachments: false });
     print(`> **@${username}:** ${quoted(text)}`);
     print(`>`);
-    const reply = await generateReply({ config, thread, now: at(1), participantName: username, handover });
+    const reply = await generateReply({ config, thread, now: at(1), participantName: username, handover, lessons, slots });
     printReply(reply);
     print(">");
     for (const bubble of reply.mensajes) {
       thread.push({ id: `sim${seq++}`, direction: "outgoing", text: bubble, createdAt: at(0), sentVia: "setter", hasAttachments: false });
       handover.state.sentTexts.push(bubble);
     }
-    if (reply.accion !== "seguir") break;
+    if (reply.accion !== "seguir" && reply.accion !== "pedir_hueco") break;
   }
 }
 
@@ -112,13 +159,19 @@ async function main() {
   const account = arg("cuenta");
   const outFile = arg("salida");
   if (!envFile || !scenariosFile) {
-    throw new Error("Uso: --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>]");
+    throw new Error("Uso: --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>] [--lecciones <lecciones.json>]");
   }
   if (!loadEnvFile(envFile)) throw new Error(`No encuentro ${envFile}`);
-  loadLocalSecrets("anthropic");
+  loadLocalSecrets("anthropic", "calendly");
   const envDir = path.dirname(path.resolve(envFile));
   resolvePromptPath("SETTER_PROMPT_PATH", envDir);
-  if (account) resolvePromptPath(`SETTER_PROMPT_PATH__${accountEnvSuffix(account)}`, envDir);
+  resolvePromptPath("SETTER_KNOWLEDGE_PATH", envDir);
+  if (account) {
+    resolvePromptPath(`SETTER_PROMPT_PATH__${accountEnvSuffix(account)}`, envDir);
+    resolvePromptPath(`SETTER_KNOWLEDGE_PATH__${accountEnvSuffix(account)}`, envDir);
+  }
+  const lessonsFile = arg("lecciones");
+  const lessons: SetterLessonText[] = lessonsFile ? JSON.parse(readFileSync(lessonsFile, "utf8")) : [];
 
   const config = getSetterConfig(account);
   if (account && config.account === null) throw new Error(`No hay variables SETTER_*__${accountEnvSuffix(account)} en ${envFile}`);
@@ -128,17 +181,27 @@ async function main() {
     apertura: typeof all._apertura === "string" ? all._apertura : "",
     palabra: typeof all._palabra === "string" ? all._palabra : "",
   };
+  const invented = process.argv.includes("--huecos-de-prueba");
+  const slots = tracked(
+    invented
+      ? slotLookupFor({ ...config, calendlyToken: "prueba" }, async (_link, timeZone) => {
+          const zone = validTimeZone(timeZone);
+          return `Huecos libres de la llamada (30 min), en hora de ${zone}:\n${formatSlots(inventedSlots(), zone)}`;
+        })
+      : slotLookupFor(config)
+  );
+  const agenda = slots ? (invented ? " Huecos de la agenda inventados para la prueba." : " Huecos reales de Calendly.") : "";
   print(`# Simulación del setter${account ? ` · @${account}` : ""}\n`);
-  print(`_${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · ${config.model} · esfuerzo ${config.effort}. No se ha enviado nada a nadie._`);
+  print(`_${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · ${config.model} · esfuerzo ${config.effort}. No se ha enviado nada a nadie.${agenda}_`);
 
   for (const [name, entry] of Object.entries(all)) {
     if (name.startsWith("_") || typeof entry === "string") continue;
     if (Array.isArray(entry)) {
-      const reply = await generateReply({ config, thread: toThread(entry, template), participantName: "prueba" });
+      const reply = await generateReply({ config, thread: toThread(entry, template), participantName: "prueba", lessons, slots });
       print(`\n## ${name}\n`);
       printReply(reply);
     } else {
-      await runConversation(name, entry, defaults, config);
+      await runConversation(name, entry, defaults, config, lessons, slots);
     }
   }
   if (outFile) {

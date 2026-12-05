@@ -477,11 +477,62 @@ model SetterConversation {
   lastIncomingAt       DateTime?
   lastReplyAt          DateTime?
   reminderSentAt       DateTime?
+  /// Where the conversation is in the funnel (see SetterStageChange for when
+  /// it got to each stage). Only real sends move it; dry runs are logged apart.
+  stage                SetterStage  @default(OPEN)
+  stageChangedAt       DateTime?
+  /// Programme the setter chose for this person, as the account's prompt names
+  /// it (e.g. "activa"), or "no_encaja". Null while undecided.
+  program              String?
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
   @@unique([instagramAccountId, participantId])
   @@index([status])
+  @@index([stage])
+}
+
+enum SetterStage {
+  OPEN            // a campaign or the template opened it; the setter is talking
+  LINK_SENT       // the setter sent one of the account's links (an agenda)
+  SLOT_REQUESTED  // the person gave her availability; the owner books the call
+  CALL_BOOKED     // the call is booked (the owner confirmed it, or she said so)
+  HANDED_OFF      // the owner took over before a call was asked for
+  CLOSED          // not a fit, not now, or said goodbye
+}
+
+/// Every stage change, for funnel reports (time to book, drop-off per stage).
+model SetterStageChange {
+  id                 String       @id @default(cuid())
+  conversationId     String       /// SetterConversation.id
+  instagramAccountId String       /// InstagramAccount.id
+  fromStage          SetterStage?
+  toStage            SetterStage
+  reason             String?
+  /// True when it only happened in a dry-run draft (nothing was sent).
+  dryRun             Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+
+  @@index([conversationId])
+  @@index([instagramAccountId, createdAt])
+}
+
+/// What the reviewer taught the setter from a corrected draft: a one-line rule
+/// or a worked example. Active ones are added to the account's prompt.
+model SetterLesson {
+  id                 String   @id @default(cuid())
+  instagramAccountId String   /// InstagramAccount.id
+  kind               String   /// RULE | EXAMPLE
+  /// RULE: the rule. EXAMPLE: the situation, as the reviewer wrote it.
+  text               String
+  /// EXAMPLE only: the reply the setter should have given.
+  reply              String?
+  /// SetterEvent.id of the draft it came from.
+  draftEventId       String?
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  @@index([instagramAccountId, active])
 }
 
 /// Audit trail of every setter decision (replies, drafts, hand-offs, errors).
@@ -490,7 +541,7 @@ model SetterEvent {
   conversationId String?  /// SetterConversation.id
   instagramAccountId String
   participantId  String
-  kind           String   /// REPLY_SENT | DRAFT | HANDOFF | CLOSED | TAKEOVER | REMINDER | SKIP | ERROR
+  kind           String   /// REPLY_SENT | DRAFT | HANDOFF | CLOSED | TAKEOVER | REMINDER | SKIP | ERROR | SLOT_REQUEST | NOTICE | CAMPAIGN_HANDOVER
   detail         Json?
   createdAt      DateTime @default(now())
 

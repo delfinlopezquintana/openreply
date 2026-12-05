@@ -37,13 +37,18 @@ const h = vi.hoisted(() => {
     queueAdd: vi.fn(),
     getJob: vi.fn(),
     remembered: vi.fn(),
+    eventFindMany: vi.fn(),
+    stageCreate: vi.fn(),
+    lessonFindMany: vi.fn(),
   };
 });
 
 vi.mock("@/lib/db/client", () => ({
   prisma: {
     setterConversation: { findUnique: h.findUnique, upsert: h.upsert, update: h.update },
-    setterEvent: { create: h.eventCreate },
+    setterEvent: { create: h.eventCreate, findMany: h.eventFindMany },
+    setterStageChange: { create: h.stageCreate },
+    setterLesson: { findMany: h.lessonFindMany },
     instagramAccount: { findUnique: h.accountFind },
     automation: { findUnique: h.automationFind },
     operationalEvent: { create: vi.fn().mockResolvedValue({}) },
@@ -91,7 +96,10 @@ beforeEach(() => {
   h.findUnique.mockResolvedValue(null);
   h.upsert.mockResolvedValue({ ...h.record });
   h.update.mockImplementation(async ({ data }) => ({ ...h.record, ...data }));
-  h.eventCreate.mockResolvedValue({});
+  h.eventCreate.mockResolvedValue({ id: "ev1" });
+  h.eventFindMany.mockResolvedValue([]);
+  h.stageCreate.mockResolvedValue({});
+  h.lessonFindMany.mockResolvedValue([]);
   h.sendDirectMessage.mockImplementation(async () => ({ message_id: `sent${++seq}` }));
   h.getJob.mockResolvedValue(null);
 });
@@ -341,5 +349,137 @@ describe("an account with its own settings and campaign hand-overs", () => {
     await processSetterReply(replyJob);
     expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ account: null, prompt: "prompt de prueba" }), handover: undefined }));
     expect(h.sendDirectMessage).toHaveBeenCalledOnce();
+  });
+});
+
+describe("calls, notices, stages and drafts", () => {
+  const OPENING = "¡Hola, ana! 🙌 ¿Qué te gustaría mejorar ahora mismo?";
+  const extra = { programa: "sin_decidir", hueco: null, avisar: null, llamada_reservada: false };
+  const handedOver = (overrides: Record<string, unknown> = {}) => ({
+    ...h.record,
+    stage: "OPEN",
+    sourceAutomationId: "auto1",
+    zernioConversationId: "conv1",
+    createdAt: ago(30),
+    sentTexts: [OPENING],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    Object.assign(process.env, {
+      SETTER_ACCOUNT_USERNAMES: "cuenta_c",
+      SETTER_PROMPT__CUENTA_C: "prompt de C",
+      SETTER_DRY_RUN__CUENTA_C: "false",
+      SETTER_OWNER_NAME__CUENTA_C: "Ana",
+      SETTER_PUBLIC_URL: "https://app.example",
+      ENCRYPTION_KEY: "a".repeat(64),
+    });
+    h.accountFind.mockResolvedValue({ id: "acc1", provider: "ZERNIO", username: "cuenta_c", instagramId: "ig1", workspaceId: "w1", zernioAccountId: "za1", accessToken: "" });
+    h.automationFind.mockResolvedValue({ keywords: ["CAMBIO"] });
+    h.update.mockImplementation(async ({ data }) => ({ ...handedOver(), ...((await h.findUnique()) ?? {}), ...data }));
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (key.endsWith("__CUENTA_C")) delete process.env[key];
+    delete process.env.SETTER_PUBLIC_URL;
+  });
+
+  it("asks the owner to book the call, moves the stage and schedules no reminder", async () => {
+    h.findUnique.mockResolvedValue(handedOver());
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "el jueves por la tarde, soy de Perú, ana@example.com", 2)]);
+    h.generateReply.mockResolvedValue({
+      ...extra,
+      mensajes: ["Genial, lo miro y te confirmo 😄💪🏻"],
+      accion: "pedir_hueco",
+      motivo: "quiere perder grasa",
+      fase: "fase 9",
+      programa: "Activa",
+      hueco: { disponibilidad: "jueves por la tarde", zona_horaria: "Perú", correo: "ana@example.com" },
+    });
+
+    await processSetterReply(replyJob);
+
+    expect(h.sendDirectMessage).toHaveBeenCalledOnce();
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ program: "activa" }) }));
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stage: "SLOT_REQUESTED" }) }));
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ fromStage: "OPEN", toStage: "SLOT_REQUESTED", dryRun: false }) });
+    const alert = h.sendAlert.mock.calls.find(([arg]) => arg.target === "owner")?.[0];
+    expect(alert.details).toEqual(expect.arrayContaining(["Disponibilidad: jueves por la tarde", "Zona horaria: Perú", "Correo: ana@example.com"]));
+    expect(alert.links[0].url).toMatch(/^https:\/\/app\.example\/setter\/[\w-]+\.[\w-]+$/);
+    expect(h.queueAdd).not.toHaveBeenCalled();
+  });
+
+  it("marks a second call request in the same conversation as new data", async () => {
+    h.findUnique.mockResolvedValue(handedOver({ stage: "SLOT_REQUESTED" }));
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "mi correo es ana@example.com", 2)]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Perfecto !!!"], accion: "pedir_hueco", motivo: "da el correo", fase: "fase 5", programa: "activa", hueco: { disponibilidad: "jueves", zona_horaria: "Perú", correo: "ana@example.com" } });
+
+    await processSetterReply(replyJob);
+
+    const alert = h.sendAlert.mock.calls.find(([arg]) => arg.target === "owner")?.[0];
+    expect(alert.subject).toBe("Datos nuevos · Llamada: @ana (activa)");
+    expect(h.stageCreate).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner something once while it keeps talking", async () => {
+    h.findUnique.mockResolvedValue(handedOver());
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "tomo omeprazol desde hace años", 2)]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo, yo también pasé por ahí."], accion: "seguir", motivo: "sigue", fase: "fase 4", avisar: "toma omeprazol" });
+
+    await processSetterReply(replyJob);
+    const notices = () => h.sendAlert.mock.calls.filter(([arg]) => String(arg.text).includes("para que lo sepas"));
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0][0].target).toBe("owner");
+
+    h.eventFindMany.mockResolvedValue([{ id: "n1" }]);
+    await processSetterReply(replyJob);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("counts a booked call even when it closes the conversation", async () => {
+    h.findUnique.mockResolvedValue(handedOver({ stage: "LINK_SENT" }));
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "ya está, he reservado el martes", 2)]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Genial, nos vemos el martes 😄"], accion: "cerrar", motivo: "ha reservado", fase: "fase 10", llamada_reservada: true });
+
+    await processSetterReply(replyJob);
+
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "CLOSED" }) }));
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ toStage: "CALL_BOOKED" }) });
+    expect(h.stageCreate).not.toHaveBeenCalledWith({ data: expect.objectContaining({ toStage: "CLOSED" }) });
+  });
+
+  it("marks the conversation handed off when the owner types in it", async () => {
+    h.findUnique.mockResolvedValue(handedOver({ createdAt: ago(60) }));
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 50, { sentVia: "api" }), msg("outgoing", "te escribo yo", 30), msg("incoming", "vale", 2)]);
+    await processSetterReply(replyJob);
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ fromStage: "OPEN", toStage: "HANDED_OFF" }) });
+  });
+
+  it("in dry run carries on from its earlier drafts and sends the reviewer a link to correct this one", async () => {
+    process.env.SETTER_DRY_RUN__CUENTA_C = "true";
+    h.findUnique.mockResolvedValue(handedOver());
+    h.fetchThread.mockResolvedValue([
+      msg("outgoing", OPENING, 20, { sentVia: "api" }),
+      msg("incoming", "perder grasa", 15),
+      msg("incoming", "desde hace dos años", 2),
+    ]);
+    h.eventFindMany.mockResolvedValue([
+      { id: "d1", createdAt: ago(14), detail: { mensajes: ["¿Desde cuándo?"], review: { status: "corrected", mensajes: ["¿Desde cuándo llevas así?"] } } },
+    ]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Dos años es mucho tiempo."], accion: "pedir_hueco", motivo: "encaja", fase: "fase 9", programa: "activa", hueco: { disponibilidad: "lunes", zona_horaria: "", correo: "" } });
+
+    await processSetterReply(replyJob);
+
+    const thread = h.generateReply.mock.calls[0][0].thread as ThreadMessage[];
+    expect(thread.map((m) => m.text)).toEqual([OPENING, "perder grasa", "¿Desde cuándo llevas así?", "desde hace dos años"]);
+    expect(thread[2].sentVia).toBe("draft");
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stage: "SLOT_REQUESTED" }) }));
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ toStage: "SLOT_REQUESTED", dryRun: true }) });
+    const draft = h.sendAlert.mock.calls.find(([arg]) => arg.target === "reviewer")?.[0];
+    expect(draft.text).toContain("Dos años es mucho tiempo.");
+    expect(draft.details).toEqual(expect.arrayContaining(["A Ana le llegaría la petición de llamada:", "Disponibilidad: lunes"]));
+    expect(draft.links.map((l: { label: string }) => l.label)).toEqual(["Aprobar o corregir", "Reglas aprendidas", "Abrir el DM"]);
+    expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "DRAFT", detail: expect.objectContaining({ contexto: ["perder grasa", "desde hace dos años"] }) }) });
   });
 });

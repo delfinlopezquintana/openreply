@@ -131,10 +131,12 @@ describe("setter thread and reply shaping", () => {
   });
 
   it("caps bubbles at three and rejects an empty reply that should speak", () => {
-    const reply = cleanReply({ mensajes: [" uno ", "", "dos", "tres", "cuatro"], accion: "seguir", motivo: "m", fase: "fase 2" });
+    const extra = { programa: "sin_decidir", hueco: null, avisar: null, llamada_reservada: false };
+    const reply = cleanReply({ mensajes: [" uno ", "", "dos", "tres", "cuatro"], accion: "seguir", motivo: "m", fase: "fase 2", ...extra });
     expect(reply.mensajes).toEqual(["uno", "dos", "tres"]);
-    expect(() => cleanReply({ mensajes: [" "], accion: "seguir", motivo: "m", fase: "f" })).toThrow();
-    expect(cleanReply({ mensajes: [], accion: "no_contestar", motivo: "spam", fase: "f" }).mensajes).toEqual([]);
+    expect(() => cleanReply({ mensajes: [" "], accion: "seguir", motivo: "m", fase: "f", ...extra })).toThrow();
+    expect(() => cleanReply({ mensajes: [], accion: "pedir_hueco", motivo: "m", fase: "f", ...extra })).toThrow();
+    expect(cleanReply({ mensajes: [], accion: "no_contestar", motivo: "spam", fase: "f", ...extra }).mensajes).toEqual([]);
   });
 });
 

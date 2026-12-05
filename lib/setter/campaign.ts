@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/client";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { getSetterConfig, setterActiveFor } from "./config";
 import { dmLink, sendAlert } from "./alert";
+import { recordOpened } from "./stages";
 
 /** The campaign option: wait for a written reply and let the setter take it. */
 export function handsOverToSetter(automation: {
@@ -78,6 +79,7 @@ export async function registerCampaignHandover({
         },
         update: opening,
       });
+      await recordOpened({ record, reason: keyword ? `campaña «${keyword}»` : "campaña" });
     } else if (existing.status === "ACTIVE") {
       record = await prisma.setterConversation.update({
         where: { id: existing.id },
@@ -94,10 +96,15 @@ export async function registerCampaignHandover({
           phase: null,
           linkSent: false,
           reminderSentAt: null,
+          // A new pass through the funnel; the old one stays in SetterStageChange.
+          stage: "OPEN",
+          stageChangedAt: new Date(),
+          program: null,
           // The owner check looks at messages typed after this moment.
           createdAt: new Date(),
         },
       });
+      await recordOpened({ record, reason: keyword ? `campaña «${keyword}» (reabierta)` : "campaña (reabierta)" });
     } else {
       const who = participantUsername ? `@${participantUsername}` : "alguien";
       const word = keyword ? ` «${keyword}»` : "";

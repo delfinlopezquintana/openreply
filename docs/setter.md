@@ -15,12 +15,78 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
    - Si alguien escribe a mano desde la cuenta después de que el setter la coja, el setter se aparta para siempre (`OWNER_TOOK_OVER`).
    - Si la persona solo manda un audio o una foto, la conversación pasa a un humano.
    - Nunca contesta pasadas 23,5 h desde el último mensaje de la persona.
-3. Claude (`lib/setter/brain.ts`) responde con el prompt de la cuenta y devuelve JSON: de 1 a 3 burbujas y una acción (`seguir`, `pasar_a_humano`, `no_contestar` o `cerrar`).
-4. Con `seguir` se programa un único recordatorio (`setter-reminder`), entre 20 y 22 h después del último mensaje de la persona. Se cancela si contesta antes. El texto depende de si ya se le mandó alguno de los enlaces de la cuenta (`SETTER_CALENDAR_URL` o `SETTER_LINKS`).
-5. La conversación queda en `HANDED_OFF` con `pasar_a_humano`, con `no_contestar`, si Claude falla o si Instagram no deja escribir. En todos esos casos llega un aviso (Telegram o WhatsApp) con el usuario, el motivo y un enlace `ig.me`. El aviso nunca incluye lo que escribió la persona.
-6. Mientras el setter lleva una conversación, las campañas por palabra clave no responden en ella (`setterOwnsConversation`, en `processMessage`). En modo prueba sí responden, porque el setter no envía nada.
+3. Claude (`lib/setter/brain.ts`) responde con el prompt de la cuenta, su base de conocimiento y lo aprendido de las correcciones. Si la cuenta tiene agenda de Calendly, antes puede consultar los huecos libres. Devuelve JSON:
+   - de 1 a 3 burbujas;
+   - una acción: `seguir`, `pedir_hueco`, `pasar_a_humano`, `no_contestar` o `cerrar`;
+   - `programa`: el que encaja, con el nombre corto del prompt, `no_encaja` o `sin_decidir`;
+   - `hueco`: disponibilidad, zona horaria y correo, solo con `pedir_hueco`;
+   - `avisar`: algo que la cuenta debe saber aunque siga el setter, o null;
+   - `llamada_reservada`: true si la persona dice que ya ha reservado.
+4. Con `pedir_hueco`, la persona ya ha dado su disponibilidad para la llamada. Le llega a la cuenta un aviso con los datos para agendarla y un enlace para marcarla como confirmada o «no encaja». El setter sigue contestando si vuelve a escribir.
+5. Con `avisar`, la cuenta recibe un aviso (una sola vez por texto) y el setter sigue.
+6. Con `seguir` se programa un único recordatorio (`setter-reminder`), entre 20 y 22 h después del último mensaje de la persona. Se cancela si contesta antes. El texto depende de si ya se le mandó alguno de los enlaces de la cuenta (`SETTER_CALENDAR_URL` o `SETTER_LINKS`). Tras `pedir_hueco` no hay recordatorio: la siguiente respuesta la da la cuenta.
+7. La conversación queda en `HANDED_OFF` con `pasar_a_humano`, con `no_contestar`, si Claude falla o si Instagram no deja escribir. En todos esos casos llega un aviso (correo, Telegram o WhatsApp) con el usuario, el motivo y un enlace `ig.me`. Los avisos no incluyen lo que escribió la persona, salvo los datos para agendar la llamada.
+8. Mientras el setter lleva una conversación, las campañas por palabra clave no responden en ella (`setterOwnsConversation`, en `processMessage`). En modo prueba sí responden, porque el setter no envía nada.
 
-El estado de cada conversación se guarda en `SetterConversation`. Los borradores, las respuestas, los pases a un humano y los errores, en `SetterEvent`.
+El estado de cada conversación se guarda en `SetterConversation`, con su etapa y su programa. Los borradores, las respuestas, las llamadas pedidas, los avisos, los pases a un humano y los errores, en `SetterEvent`. Los cambios de etapa, en `SetterStageChange`. Lo aprendido de las correcciones, en `SetterLesson`.
+
+## Etapas
+
+Cada conversación está en una etapa (`SetterConversation.stage`) y cada cambio queda en `SetterStageChange` con su fecha. Así se calcula cuánto se tarda en conseguir una llamada y dónde se cae la gente. Las etapas solo avanzan:
+
+| Etapa | Cuándo |
+|---|---|
+| `OPEN` (abierta) | La abre una campaña o la plantilla. Si una campaña reabre una cerrada, vuelve aquí |
+| `LINK_SENT` (enlace enviado) | El setter manda uno de los enlaces de la cuenta |
+| `SLOT_REQUESTED` (hueco pedido) | `pedir_hueco`: la persona ha dado su disponibilidad |
+| `CALL_BOOKED` (llamada confirmada) | La cuenta lo marca desde el enlace del aviso, o la persona dice que ya ha reservado |
+| `HANDED_OFF` (pasada a la cuenta) | Se pasa a un humano o la cuenta escribe a mano, antes de pedir la llamada |
+| `CLOSED` (cerrada) | No encaja, no es su momento o se despide |
+
+En modo prueba la etapa de la conversación no cambia: los cambios se apuntan en `SetterStageChange` con `dryRun = true`.
+
+### Exportar
+
+`GET /api/v1/setter` devuelve las conversaciones del espacio de trabajo con su etapa, su programa y la primera fecha de cada etapa. Nunca incluye lo que escribieron. Lleva la misma clave de servicio que `/api/v1/campaigns` (página Integraciones del panel, permiso `campaigns:read`).
+
+- Parámetros: `cuenta=usuario`, `desde=2026-12-01` y `formato=csv`.
+- Desde el PC: `npx tsx scripts/setter-export.ts [--cuenta usuario] [--desde fecha] [--salida etapas.csv]`, con `OPENREPLY_URL` y `OPENREPLY_SERVICE_KEY` en `~/.secrets/openreply.env`.
+
+El CSV lleva una fila por conversación, lista para un panel de KPI o para importar en un CRM.
+
+## Avisos por correo
+
+Con `SETTER_ALERT_PROVIDER=email` (o `SETTER_ALERT_PROVIDER__<CUENTA>=email`), los avisos salen con el mismo correo que los enlaces de acceso de la web: `EMAIL_SERVER` si está, si no Resend (`RESEND_API_KEY`), y siempre desde `EMAIL_FROM`. Hay que ponerlas también en el worker.
+
+- A la cuenta (`SETTER_ALERT_EMAIL`): las llamadas pedidas, los avisos y los pases a un humano.
+- Al revisor (`SETTER_DRYRUN_EMAIL`): los borradores del modo prueba.
+
+Los botones de los correos llevan a `/setter/<enlace>` en la web. Son enlaces firmados con `ENCRYPTION_KEY`, que caducan a los 14 días y solo dan acceso a lo que nombran: un borrador, una llamada o las reglas de una cuenta. La dirección sale de `SETTER_PUBLIC_URL` o, si no está, de `NEXTAUTH_URL`. Sin ninguna de las dos, o sin `ENCRYPTION_KEY`, los correos salen sin botones.
+
+## Huecos libres de Calendly
+
+Con `SETTER_CALENDLY_TOKEN` (un token personal del Calendly dueño de los enlaces, con permiso de lectura), el setter tiene una herramienta, `huecos_libres` (`lib/setter/calendly.ts`). Con ella ve los huecos libres de los enlaces de Calendly de la cuenta (`SETTER_LINKS`) en los próximos 14 días, en la zona horaria de la persona. Así puede proponer uno o dos huecos reales antes de mandar el enlace.
+
+- No reserva nada: la persona reserva en la página de Calendly, que le manda la confirmación.
+- Los enlaces que no son de Calendly (una agenda de Google, por ejemplo) no tienen huecos que consultar: el prompt dice qué hacer con ellos.
+- Si Calendly falla o no hay huecos, la herramienta se lo dice al setter y este manda el enlace sin proponer horas.
+- El plan gratis de Calendly permite 50 peticiones por minuto, de sobra para esto.
+
+## Base de conocimiento
+
+`SETTER_KNOWLEDGE` (o `SETTER_KNOWLEDGE_PATH`, un archivo) va detrás del prompt, con los datos de la cuenta: programas, preguntas frecuentes, testimonios o el estado de la agenda. Va entera en el contexto, con caché, sin búsqueda por significado: para un documento de unas pocas páginas es más fiable. Así lo que cambia a menudo no toca el prompt.
+
+## Bucle de mejora (modo prueba)
+
+1. Cada borrador llega al revisor por correo, con lo que le habría llegado a la cuenta y dos botones: «Aprobar o corregir» y «Reglas aprendidas».
+2. En la página del borrador se ven lo último que escribió la persona y la respuesta del setter. Se puede aprobar tal cual o reescribir. Al corregir se elige si se queda:
+   - como regla para todas las conversaciones (una frase);
+   - como ejemplo (la situación y la respuesta buena);
+   - o solo para esa conversación.
+3. Las reglas y los ejemplos activos se añaden al prompt de la cuenta como una capa más (`lib/setter/lessons.ts`). En la página «Reglas aprendidas» se desactivan.
+4. En modo prueba el setter ve sus borradores anteriores (la versión corregida si la hay), como si se hubieran enviado, para seguir la conversación sin repetirse.
+
+En `SetterEvent.detail.review` queda si cada borrador se aprobó o se corrigió. El porcentaje de aprobados sin tocar ayuda a decidir cuándo encenderlo.
 
 ## Desde una campaña
 
@@ -58,7 +124,11 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 | `SETTER_MODEL` / `SETTER_EFFORT` | `claude-opus-5-5` / `medium` | Modelo y esfuerzo |
 | `SETTER_DEBOUNCE_MS` | `60000` | Espera antes de contestar |
 | `SETTER_REMINDER_MIN_HOURS` / `_MAX_HOURS` | `20` / `22` | Ventana del recordatorio |
-| `SETTER_ALERT_PROVIDER` | `telegram`, `callmebot` o `log` | Con `log`, o si falta algún dato, los avisos solo quedan en `OperationalEvent` |
+| `SETTER_ALERT_PROVIDER` | `email`, `telegram`, `callmebot` o `log` | Con `log`, o si falta algún dato, los avisos solo quedan en `OperationalEvent` |
+| `SETTER_ALERT_EMAIL` / `SETTER_DRYRUN_EMAIL` | correo | A quién le llegan los avisos y los borradores con `email`. El correo sale con `EMAIL_FROM` y `EMAIL_SERVER` o `RESEND_API_KEY` |
+| `SETTER_KNOWLEDGE` | texto | Base de conocimiento, detrás del prompt. Alternativa: `SETTER_KNOWLEDGE_PATH` |
+| `SETTER_PUBLIC_URL` | URL | Dirección de la web para los botones de los correos. Por defecto, `NEXTAUTH_URL`. Los enlaces se firman con `ENCRYPTION_KEY` |
+| `SETTER_CALENDLY_TOKEN` | (secreto) | Token personal de Calendly, para ver los huecos libres de los enlaces de Calendly |
 | `SETTER_TELEGRAM_BOT_TOKEN` | (secreto) | Bot de Telegram creado con @BotFather |
 | `SETTER_ALERT_TELEGRAM_CHAT_ID` / `SETTER_DRYRUN_TELEGRAM_CHAT_ID` | id | Chat de quien lleva la cuenta y del revisor |
 | `SETTER_ALERT_PHONE` / `SETTER_ALERT_CALLMEBOT_KEY` | (secreto) | WhatsApp por CallMeBot |
@@ -68,7 +138,7 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 
 Con varias cuentas en la misma instalación, cada una lleva sus variables con `__` y su usuario en mayúsculas («.» y otros símbolos pasan a «_»). Por ejemplo, para `mi.cuenta`: `SETTER_PROMPT__MI_CUENTA`, `SETTER_CALENDAR_URL__MI_CUENTA`, `SETTER_DRY_RUN__MI_CUENTA`…
 
-- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, frase, nombres, enlaces, recordatorios, chats o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
+- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, base de conocimiento, frase, nombres, enlaces, recordatorios, chats, correos o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
 - Su modo prueba está encendido mientras no ponga `SETTER_DRY_RUN__<CUENTA>=false`, aunque el general esté apagado.
 - Modelo, esfuerzo, esperas, proveedor de avisos y token del bot salen de las suyas si las tiene y, si no, de las generales.
 - `SETTER_ENABLED` y `SETTER_ACCOUNT_USERNAMES` son siempre generales: la cuenta tiene que estar en la lista.
@@ -76,9 +146,12 @@ Con varias cuentas en la misma instalación, cada una lleva sus variables con `_
 
 ## Scripts locales
 
-- `npx tsx scripts/setter-simulate.ts --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>]`: pasa conversaciones inventadas por Claude y muestra qué respondería. No envía nada. La clave sale de `~/.secrets/anthropic.env`.
-  - Con `--cuenta`, usa las variables de esa cuenta, como en producción. Una ruta de prompt relativa se busca junto al `.env` y después en la raíz del repo.
+- `npx tsx scripts/setter-simulate.ts --env <config.env> --escenarios <escenarios.json> [--cuenta <usuario>] [--salida <archivo.md>] [--lecciones <lecciones.json>]`: pasa conversaciones inventadas por Claude y muestra qué respondería, con el programa elegido, los datos de la llamada y los avisos. No envía nada. La clave sale de `~/.secrets/anthropic.env`.
+  - Con `--cuenta`, usa las variables de esa cuenta, como en producción. Una ruta de prompt o de base de conocimiento relativa se busca junto al `.env` y después en la raíz del repo.
+  - `--lecciones`: reglas y ejemplos aprendidos, en el formato `[{ "kind": "RULE", "text": "…" }, { "kind": "EXAMPLE", "text": "situación", "reply": "respuesta" }]`.
+  - Huecos de Calendly: los reales si el `.env` o `~/.secrets/calendly.env` tiene `SETTER_CALENDLY_TOKEN__<CUENTA>`, o inventados con `--huecos-de-prueba`.
   - En `escenarios.json`, una entrada con una lista de turnos (`de`, `texto`, `hace_min`) da una sola respuesta, como en el modo a mano. Una entrada `{ "persona": [...] }` es una conversación completa desde una campaña: empieza con `_apertura` y el setter contesta de verdad a cada mensaje hasta que pasa la conversación, la cierra o se acaban los mensajes. `_palabra` es la palabra de la campaña.
+- `npx tsx scripts/setter-export.ts`: descarga las etapas en CSV (ver «Exportar»).
 - `npx tsx scripts/setter-telegram.ts chats | save reviewer|owner | test [owner]`: para configurar los avisos por Telegram. El token va en `~/.secrets/telegram.env`.
 - `npx tsx scripts/setter-test-alert.ts [owner]`: manda un aviso de prueba por CallMeBot.
 

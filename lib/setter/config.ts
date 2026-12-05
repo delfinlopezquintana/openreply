@@ -18,7 +18,14 @@
  *   SETTER_MODEL / SETTER_EFFORT        Claude model and effort
  *   SETTER_DEBOUNCE_MS                  wait for more bubbles before answering (default 60000)
  *   SETTER_REMINDER_MIN_HOURS / _MAX_   reminder window after the person's last message (20 / 22)
- *   SETTER_ALERT_PROVIDER               "log" (default), "telegram" or "callmebot"
+ *   SETTER_ALERT_PROVIDER               "log" (default), "email", "telegram" or "callmebot"
+ *   SETTER_ALERT_EMAIL / SETTER_DRYRUN_EMAIL   owner / reviewer addresses (provider "email";
+ *                                       sent with the app's own mail settings: EMAIL_SERVER or
+ *                                       RESEND_API_KEY, and EMAIL_FROM)
+ *   SETTER_KNOWLEDGE / SETTER_KNOWLEDGE_PATH   facts the setter may use (programmes, FAQ…),
+ *                                       added after the prompt
+ *   SETTER_PUBLIC_URL                   web address for the links in emails (default NEXTAUTH_URL)
+ *   SETTER_CALENDLY_TOKEN               Calendly token (read only): free slots of the Calendly links
  *   SETTER_TELEGRAM_BOT_TOKEN           Telegram bot from @BotFather
  *   SETTER_ALERT_TELEGRAM_CHAT_ID / SETTER_DRYRUN_TELEGRAM_CHAT_ID   owner / reviewer chats
  *   SETTER_ALERT_PHONE / SETTER_ALERT_CALLMEBOT_KEY     owner's WhatsApp alerts (CallMeBot)
@@ -28,7 +35,7 @@
  * Per-account settings: the same names with "__" and the account's username in
  * capitals ("." and other symbols become "_"), e.g. SETTER_PROMPT__MY_ACCOUNT.
  * An account with any such variable takes its content (prompt, phrase, names,
- * links, reminder texts, alert chats, dry run) only from its own variables and
+ * links, reminder texts, alert chats and emails, knowledge, dry run) only from its own variables and
  * never from the general ones, so one account's prompt can't leak into
  * another's. Its dry run defaults to true. Model, effort, alert provider, bot
  * token and timings fall back to the general values. SETTER_ENABLED and
@@ -82,7 +89,16 @@ export interface SetterConfig {
   bubbleDelayMs: number;
   reminderMinHours: number;
   reminderMaxHours: number;
-  alertProvider: "log" | "callmebot" | "telegram";
+  alertProvider: "log" | "callmebot" | "telegram" | "email";
+  alertEmail?: string;
+  dryRunEmail?: string;
+  /** Facts the setter may use, added to the prompt; or a file with them. */
+  knowledge: string;
+  knowledgePath: string;
+  /** Web app address for links in alerts (review a draft, confirm a call). Empty: no links. */
+  publicUrl: string;
+  /** Calendly Personal Access Token, to read free slots of the account's Calendly links. */
+  calendlyToken?: string;
   alertPhone?: string;
   alertCallmebotKey?: string;
   dryRunPhone?: string;
@@ -92,7 +108,7 @@ export interface SetterConfig {
   dryRunTelegramChatId?: string;
 }
 
-const ALERT_PROVIDERS = ["log", "callmebot", "telegram"] as const;
+const ALERT_PROVIDERS = ["log", "callmebot", "telegram", "email"] as const;
 const EFFORTS: SetterEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export function normalizeUsername(username: string): string {
@@ -169,6 +185,12 @@ export function getSetterConfig(username?: string | null): SetterConfig {
     reminderMinHours: Math.min(minHours, 23),
     reminderMaxHours: Math.min(maxHours, 23),
     alertProvider: ALERT_PROVIDERS.find((p) => p === clean(shared("SETTER_ALERT_PROVIDER")).toLowerCase()) ?? "log",
+    alertEmail: clean(content("SETTER_ALERT_EMAIL")) || undefined,
+    dryRunEmail: clean(content("SETTER_DRYRUN_EMAIL")) || undefined,
+    knowledge: (content("SETTER_KNOWLEDGE") ?? "").replace(/\\n/g, "\n").trim(),
+    knowledgePath: clean(content("SETTER_KNOWLEDGE_PATH")),
+    publicUrl: clean(general("SETTER_PUBLIC_URL"), clean(general("NEXTAUTH_URL"))).replace(/\/+$/, ""),
+    calendlyToken: clean(content("SETTER_CALENDLY_TOKEN")) || undefined,
     alertPhone: clean(content("SETTER_ALERT_PHONE")) || undefined,
     alertCallmebotKey: clean(content("SETTER_ALERT_CALLMEBOT_KEY")) || undefined,
     dryRunPhone: clean(content("SETTER_DRYRUN_PHONE")) || undefined,

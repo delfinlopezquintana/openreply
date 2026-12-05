@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   upsert: vi.fn(),
   update: vi.fn(),
   eventCreate: vi.fn(),
+  stageCreate: vi.fn(),
   sendAlert: vi.fn(),
 }));
 
@@ -12,6 +13,7 @@ vi.mock("@/lib/db/client", () => ({
   prisma: {
     setterConversation: { findUnique: h.findUnique, upsert: h.upsert, update: h.update },
     setterEvent: { create: h.eventCreate },
+    setterStageChange: { create: h.stageCreate },
   },
 }));
 vi.mock("@/lib/setter/alert", () => ({ sendAlert: h.sendAlert, dmLink: (u: string) => `https://ig.me/m/${u}` }));

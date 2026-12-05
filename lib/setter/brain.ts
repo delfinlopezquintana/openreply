@@ -5,12 +5,29 @@ import { z } from "zod";
 import type { SetterConfig } from "./config";
 import type { ThreadMessage } from "./thread";
 import { isSetterMessage, type SetterState } from "./decide";
+import { lessonsBlock, type SetterLessonText } from "./lessons";
 
 export const SetterReplySchema = z.object({
   mensajes: z.array(z.string()).describe("Burbujas a enviar, en orden (de 1 a 3). Vacío solo con no_contestar."),
-  accion: z.enum(["seguir", "pasar_a_humano", "no_contestar", "cerrar"]),
+  accion: z.enum(["seguir", "pedir_hueco", "pasar_a_humano", "no_contestar", "cerrar"]),
   motivo: z.string().describe("Frase corta para la persona que lleva la cuenta: por qué esta acción."),
   fase: z.string().describe("Fase de la conversación en la que queda, p. ej. «fase 3»."),
+  programa: z
+    .string()
+    .describe("Programa que encaja con la persona, con el nombre corto que da el prompt; «no_encaja» o «sin_decidir»."),
+  hueco: z
+    .object({
+      disponibilidad: z.string().describe("Días y horas que ha dicho, con sus palabras."),
+      zona_horaria: z.string().describe("País, ciudad o zona horaria; vacío si no lo ha dicho."),
+      correo: z.string().describe("Su correo electrónico; vacío si no lo ha dado."),
+    })
+    .nullable()
+    .describe("Solo con pedir_hueco: los datos para agendar la llamada. Si no, null."),
+  avisar: z
+    .string()
+    .nullable()
+    .describe("Algo que la persona que lleva la cuenta debe saber aunque sigas tú (p. ej. que toma medicación). Si no, null."),
+  llamada_reservada: z.boolean().describe("true solo si la persona dice que ya ha reservado la llamada."),
 });
 
 export type SetterReply = z.infer<typeof SetterReplySchema>;
@@ -51,11 +68,16 @@ Devuelve solo el JSON pedido:
 - mensajes: las burbujas que se envían, en orden, de 1 a 3. Cada una sale como un mensaje de Instagram separado. Vacío solo si la acción es no_contestar.
 - accion:
   - seguir: la conversación continúa.
+  - pedir_hueco: ya tienes su disponibilidad para la llamada (y, si lo da, su zona horaria y su correo). Le dices que lo miras y se lo confirmas, y a ${owner} le llegan los datos para agendarla. Rellena «hueco». Después, si vuelve a escribir, sigues tú: no le pidas los datos otra vez.
   - pasar_a_humano: se avisa a ${owner} y dejas de contestar. Es lo que el prompt llama «avisar a ${owner}» o «pasar la conversación». Si el prompt dice qué responder antes de pasarla, ponlo en mensajes.
   - no_contestar: no envías nada y se avisa a ${owner} (insultos, spam, enlaces raros, mensajes sexuales).
   - cerrar: despedida final; después no se escribe más ni se manda ningún recordatorio.
 - motivo: una frase corta para ${owner} con el porqué. Va en el aviso que le llega.
 - fase: la fase de la conversación en la que queda.
+- programa: el programa que encaja con la persona, con el nombre corto que da el prompt (en minúsculas), «no_encaja» si no encaja con ninguno o «sin_decidir» si aún no lo sabes.
+- hueco: solo con pedir_hueco; si no, null.
+- avisar: una frase para ${owner} solo cuando el prompt diga que hay que avisarle de algo, o cuando haya algo delicado que deba vigilar aunque sigas tú. Cada aviso le llega por correo: no lo uses para resumir la conversación ni para datos normales (país, disponibilidad, objetivos, síntomas corrientes). Si no, null. No repitas un aviso que ya diste en esta conversación.
+- llamada_reservada: true solo si la persona dice que ya ha reservado la llamada.
 
 ${originLines(owner, contact, handover)} Responde a sus mensajes más recientes, los que vienen después del último mensaje de «${owner}», teniendo en cuenta toda la conversación.
 
@@ -66,17 +88,50 @@ Si pide hablar con ${owner} en persona, o es algo urgente que no sabes llevar co
 Los recordatorios cuando no contesta los manda el sistema por su cuenta. Tú no los escribes.`;
 }
 
-const cachedPrompts = new Map<string, string>();
+const cachedFiles = new Map<string, string>();
+
+function readCached(path: string): string {
+  let text = cachedFiles.get(path);
+  if (text === undefined) {
+    text = readFileSync(path, "utf8");
+    cachedFiles.set(path, text);
+  }
+  return text;
+}
 
 function loadPrompt(config: SetterConfig): string {
   if (config.prompt) return config.prompt;
   if (!config.promptPath) throw new SetterBrainError("no prompt configured (SETTER_PROMPT or SETTER_PROMPT_PATH)");
-  let text = cachedPrompts.get(config.promptPath);
-  if (text === undefined) {
-    text = readFileSync(config.promptPath, "utf8");
-    cachedPrompts.set(config.promptPath, text);
-  }
-  return text;
+  return readCached(config.promptPath);
+}
+
+/** The account's facts (programmes, FAQ…), or "" when it has none. */
+export function loadKnowledge(config: Pick<SetterConfig, "knowledge" | "knowledgePath">): string {
+  if (config.knowledge) return config.knowledge;
+  return config.knowledgePath ? readCached(config.knowledgePath).trim() : "";
+}
+
+const KNOWLEDGE_INTRO =
+  "## Base de conocimiento\n\nDatos de la cuenta que puedes usar. Lo que no esté aquí ni en el prompt no lo sabes: no lo inventes.\n\n";
+
+/**
+ * System blocks, stable first so the cache holds: the prompt, the knowledge
+ * and the technical rules (one cache breakpoint), then the learned lessons,
+ * which change when the reviewer corrects a draft (a second breakpoint).
+ */
+export function systemBlocks(
+  config: SetterConfig,
+  handover?: SetterHandover,
+  lessons: SetterLessonText[] = []
+): Anthropic.Beta.BetaTextBlockParam[] {
+  const knowledge = loadKnowledge(config);
+  const learned = lessonsBlock(lessons);
+  return [
+    { type: "text", text: loadPrompt(config) },
+    ...(knowledge ? [{ type: "text" as const, text: KNOWLEDGE_INTRO + knowledge }] : []),
+    { type: "text", text: technicalBlock(config, handover), cache_control: { type: "ephemeral" } },
+    ...(learned ? [{ type: "text" as const, text: learned, cache_control: { type: "ephemeral" as const } }] : []),
+  ];
 }
 
 function ago(from: Date, now: Date): string {
@@ -122,7 +177,7 @@ export function cleanReply(reply: SetterReply): SetterReply {
     .filter(Boolean)
     .slice(0, MAX_BUBBLES)
     .map((m) => m.slice(0, MAX_BUBBLE_CHARS));
-  if (!mensajes.length && (reply.accion === "seguir" || reply.accion === "cerrar")) {
+  if (!mensajes.length && (reply.accion === "seguir" || reply.accion === "cerrar" || reply.accion === "pedir_hueco")) {
     throw new SetterBrainError(`empty reply with action ${reply.accion}`);
   }
   return { ...reply, mensajes };
@@ -130,12 +185,71 @@ export function cleanReply(reply: SetterReply): SetterReply {
 
 let client: Anthropic | null = null;
 
+/** Only for tests: the client generateReply uses. */
+export function setSetterClientForTests(fake: Anthropic | null) {
+  client = fake;
+}
+
+/**
+ * Free slots of an agenda, for the "huecos_libres" tool: `links` are the
+ * placeholders it can look at (e.g. ENLACE_INTEGRA); `lookup` returns the
+ * text the model reads (slots in her time zone, or why there are none).
+ */
+export interface SlotLookup {
+  links: string[];
+  lookup: (placeholder: string, timeZone: string) => Promise<string>;
+}
+
+export const SLOTS_TOOL = "huecos_libres";
+const MAX_TOOL_ROUNDS = 3;
+
+function slotsTool(slots: SlotLookup): Anthropic.Beta.BetaTool {
+  return {
+    name: SLOTS_TOOL,
+    description:
+      "Huecos libres de la agenda de la llamada en los próximos 14 días, en la zona horaria de la persona. Úsala cuando ya te haya dicho qué días u horas le van bien, antes de proponerle horas concretas. Propón solo horas que salgan aquí: nunca te inventes una. Solo funciona con estos enlaces: " +
+      slots.links.map((l) => `[${l}]`).join(", ") +
+      ".",
+    input_schema: {
+      type: "object",
+      properties: {
+        enlace: { type: "string", enum: slots.links, description: "El enlace de la agenda, sin corchetes." },
+        zona_horaria: { type: "string", description: "Zona horaria IANA de la persona, p. ej. Europe/Madrid, Atlantic/Canary o America/Lima. Si no lo sabes, Europe/Madrid." },
+      },
+      required: ["enlace", "zona_horaria"],
+      additionalProperties: false,
+    },
+    strict: true,
+  };
+}
+
+/** The parsed text blocks carry a client-side field the API does not accept back. */
+function forReplay(content: Anthropic.Beta.BetaContentBlock[]): Anthropic.Beta.BetaContentBlockParam[] {
+  return content.map((block) => {
+    const copy: Record<string, unknown> = { ...block };
+    delete copy.parsed_output;
+    return copy as unknown as Anthropic.Beta.BetaContentBlockParam;
+  });
+}
+
+async function runSlotsTool(slots: SlotLookup, input: unknown): Promise<string> {
+  const { enlace, zona_horaria } = (input ?? {}) as { enlace?: string; zona_horaria?: string };
+  if (!enlace || !slots.links.includes(enlace)) return `Ese enlace no tiene agenda que consultar. Prueba con: ${slots.links.join(", ")}.`;
+  try {
+    return await slots.lookup(enlace, zona_horaria || "Europe/Madrid");
+  } catch {
+    return "No he podido ver la agenda ahora mismo. Manda el enlace sin proponer horas concretas.";
+  }
+}
+
 export async function generateReply({
   config,
   thread,
   now = new Date(),
   participantName,
   handover,
+  lessons = [],
+  slots,
 }: {
   config: SetterConfig;
   thread: ThreadMessage[];
@@ -143,34 +257,54 @@ export async function generateReply({
   participantName?: string;
   /** Set when a campaign handed the conversation over. */
   handover?: SetterHandover;
+  /** What the reviewer taught the setter for this account. */
+  lessons?: SetterLessonText[];
+  /** When set, the model can look up free slots of these agendas before offering times. */
+  slots?: SlotLookup;
 }): Promise<SetterReply> {
   client ??= new Anthropic();
-  const response = await client.beta.messages.parse({
-    model: config.model,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: config.effort, format: betaZodOutputFormat(SetterReplySchema) },
-    system: [
-      { type: "text", text: loadPrompt(config) },
-      { type: "text", text: technicalBlock(config, handover), cache_control: { type: "ephemeral" } },
-    ],
-    messages: [
-      {
-        role: "user",
-        content: renderTranscript({
-          thread,
-          now,
-          participantName,
-          ownerName: config.ownerName,
-          contactLabel: config.contactLabel,
-          handover,
-        }),
-      },
-    ],
-  });
-  if (response.stop_reason === "refusal") throw new SetterBrainError("model refused");
-  if (response.stop_reason === "max_tokens") throw new SetterBrainError("reply cut off (max_tokens)");
-  if (!response.parsed_output) throw new SetterBrainError("reply did not match the schema");
-  return cleanReply(response.parsed_output);
+  const tools = slots?.links.length ? [slotsTool(slots)] : undefined;
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    {
+      role: "user",
+      content: renderTranscript({
+        thread,
+        now,
+        participantName,
+        ownerName: config.ownerName,
+        contactLabel: config.contactLabel,
+        handover,
+      }),
+    },
+  ];
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    const response = await client.beta.messages.parse({
+      model: config.model,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: config.effort, format: betaZodOutputFormat(SetterReplySchema) },
+      system: systemBlocks(config, handover, lessons),
+      ...(tools ? { tools } : {}),
+      messages,
+    });
+    if (response.stop_reason === "refusal") throw new SetterBrainError("model refused");
+    if (response.stop_reason === "max_tokens") throw new SetterBrainError("reply cut off (max_tokens)");
+    if (response.stop_reason === "tool_use" && slots && round < MAX_TOOL_ROUNDS) {
+      const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+      messages.push({ role: "assistant", content: forReplay(response.content) });
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = await Promise.all(
+        calls.map(async (call) => ({
+          type: "tool_result" as const,
+          tool_use_id: call.id,
+          content: call.name === SLOTS_TOOL ? await runSlotsTool(slots, call.input) : "Herramienta desconocida.",
+        }))
+      );
+      messages.push({ role: "user", content: results });
+      continue;
+    }
+    if (!response.parsed_output) throw new SetterBrainError("reply did not match the schema");
+    return cleanReply(response.parsed_output);
+  }
+  throw new SetterBrainError("too many tool calls");
 }

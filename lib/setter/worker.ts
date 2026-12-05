@@ -21,8 +21,12 @@ import {
   withoutTrailingAutomated,
 } from "./decide";
 import { generateReply, type SetterHandover, type SetterReply } from "./brain";
-import { dmLink, sendAlert } from "./alert";
+import { slotLookupFor } from "./calendly";
+import { dmLink, sendAlert, type AlertLink } from "./alert";
 import { rememberedConversationId } from "./enqueue";
+import { moveStage, recordOpened, type SetterStage } from "./stages";
+import { loadLessons } from "./lessons";
+import { setterLink } from "./links";
 
 type SetterConversationRow = Awaited<ReturnType<typeof prisma.setterConversation.findUnique>> & {};
 
@@ -43,8 +47,8 @@ async function logEvent(data: {
   participantId: string;
   kind: string;
   detail?: Record<string, unknown>;
-}) {
-  await prisma.setterEvent
+}): Promise<string | undefined> {
+  return prisma.setterEvent
     .create({
       data: {
         conversationId: data.conversationId ?? null,
@@ -54,7 +58,11 @@ async function logEvent(data: {
         ...(data.detail ? { detail: data.detail as Prisma.InputJsonValue } : {}),
       },
     })
-    .catch((error) => console.error("[Setter] could not log event:", error));
+    .then((row) => (row as { id?: string } | undefined)?.id)
+    .catch((error) => {
+      console.error("[Setter] could not log event:", error);
+      return undefined;
+    });
 }
 
 /** The account and its own setter settings, when the setter may act for it. */
@@ -87,6 +95,58 @@ async function loadHandover(record: SetterConversationRow | null): Promise<Sette
   }
 }
 
+interface DraftDetail {
+  mensajes?: string[];
+  review?: { status?: string; mensajes?: string[] };
+}
+
+/**
+ * In dry run nothing is sent, so the thread lacks the setter's earlier turns.
+ * Put its earlier drafts back where they were made (the corrected version when
+ * the reviewer corrected one), so it carries on from them instead of starting
+ * over. Marked sentVia "draft" so they never pass for the owner's own typing.
+ */
+async function withEarlierDrafts(thread: ThreadMessage[], record: SetterConversationRow): Promise<ThreadMessage[]> {
+  let drafts: { id: string; createdAt: Date; detail: unknown }[] = [];
+  try {
+    drafts =
+      (await prisma.setterEvent.findMany({
+        where: { conversationId: record.id, kind: "DRAFT", createdAt: { gte: record.createdAt } },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, createdAt: true, detail: true },
+        take: 30,
+      })) ?? [];
+  } catch {
+    return thread;
+  }
+  if (!drafts.length) return thread;
+  const lastIncoming = lastIncomingAt(thread)?.getTime() ?? Infinity;
+  const extra: ThreadMessage[] = drafts.flatMap((draft) => {
+    const detail = (draft.detail ?? {}) as DraftDetail;
+    const bubbles = detail.review?.status === "corrected" && detail.review.mensajes?.length ? detail.review.mensajes : detail.mensajes ?? [];
+    // A draft made after her newest message would answer it twice.
+    if (draft.createdAt.getTime() >= lastIncoming) return [];
+    return bubbles.map((text, i) => ({
+      id: `draft:${draft.id}:${i}`,
+      direction: "outgoing" as const,
+      text,
+      createdAt: new Date(draft.createdAt.getTime() + i),
+      sentVia: "draft",
+      hasAttachments: false,
+    }));
+  });
+  return [...thread, ...extra].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/** Her newest messages, for the reviewer's page (kept in the database, never in an email). */
+function recentIncoming(thread: ThreadMessage[], count = 3): string[] {
+  return thread
+    .filter((m) => m.direction === "incoming")
+    .slice(-count)
+    .map((m) => m.text || (m.hasAttachments ? "[audio, foto o archivo sin texto]" : ""))
+    .filter(Boolean);
+}
+
 function handoffText(username: string | undefined | null, reason: string, dryRun: boolean) {
   const who = username ? `@${username}` : "alguien";
   return `${dryRun ? "[PRUEBA] " : ""}Setter: ${who} necesita que le atiendas tú. Motivo: ${reason}. ${dmLink(username)}`;
@@ -110,6 +170,7 @@ async function handOff({
     });
     await cancelReminder(record.id);
   }
+  await moveStage({ record, to: "HANDED_OFF", reason, dryRun: config.dryRun });
   await logEvent({ conversationId: record.id, instagramAccountId: job.instagramAccountId, participantId: job.participantId, kind: "HANDOFF", detail: { reason, dryRun: config.dryRun } });
   await sendAlert({
     config,
@@ -157,6 +218,54 @@ async function sendBubbles({
   }
 }
 
+/** A real programme name the prompt gave, not "undecided". */
+function decidedProgram(reply: SetterReply): string | null {
+  const program = reply.programa?.trim().toLowerCase();
+  return program && program !== "sin_decidir" ? program.slice(0, 60) : null;
+}
+
+/** What the owner needs to book the call: the lines of the email. */
+function slotLines(reply: SetterReply, username?: string | null): string[] {
+  const slot = reply.hueco;
+  const program = decidedProgram(reply);
+  return [
+    ...(program ? [`Programa: ${program}. ${reply.motivo}`] : [`Motivo: ${reply.motivo}`]),
+    `Disponibilidad: ${slot?.disponibilidad?.trim() || "no la ha dicho"}`,
+    `Zona horaria: ${slot?.zona_horaria?.trim() || "no la ha dicho"}`,
+    `Correo: ${slot?.correo?.trim() || "no lo ha dado"}`,
+    `DM: ${dmLink(username)}`,
+  ];
+}
+
+function callLinks(config: SetterConfig, record: SetterConversationRow, username?: string | null): AlertLink[] {
+  const call = setterLink(config.publicUrl, "call", record.id);
+  return [...(call ? [{ label: "Llamada confirmada / No encaja", url: call }] : []), { label: "Abrir el DM", url: dmLink(username) }];
+}
+
+/** The stages a reply moves the conversation through, in order. */
+function stagesFor(reply: SetterReply, linkSent: boolean): { to: SetterStage; reason: string }[] {
+  const moves: { to: SetterStage; reason: string }[] = [];
+  if (linkSent) moves.push({ to: "LINK_SENT", reason: reply.motivo });
+  if (reply.accion === "pedir_hueco") moves.push({ to: "SLOT_REQUESTED", reason: reply.motivo });
+  if (reply.llamada_reservada) moves.push({ to: "CALL_BOOKED", reason: "dice que ya ha reservado" });
+  else if (reply.accion === "cerrar") moves.push({ to: "CLOSED", reason: reply.motivo });
+  return moves;
+}
+
+/**
+ * Whether a notice already went out in this conversation: one per conversation,
+ * because the model tends to repeat the same fact in other words. Anything more
+ * serious goes through a hand-off anyway.
+ */
+async function noticeAlreadySent(conversationId: string): Promise<boolean> {
+  try {
+    const events = (await prisma.setterEvent.findMany({ where: { conversationId, kind: "NOTICE" }, select: { id: true }, take: 1 })) ?? [];
+    return events.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void> {
   const data = job.data;
   const found = await findSetterAccount(data.accountConnectionId);
@@ -186,6 +295,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     if (!record) return;
     await prisma.setterConversation.update({ where: { id: record.id }, data: { status: "OWNER_TOOK_OVER", statusReason: decision.reason } });
     await cancelReminder(record.id);
+    await moveStage({ record, to: "HANDED_OFF", reason: "la cuenta escribió a mano" });
     await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "TAKEOVER" });
     return;
   }
@@ -193,16 +303,19 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   const incomingAt = lastIncomingAt(thread);
   if (!insideMessagingWindow(incomingAt, now)) return;
 
-  record ??= await prisma.setterConversation.upsert({
-    where: { instagramAccountId_participantId: { instagramAccountId: account.id, participantId: data.participantId } },
-    create: {
-      instagramAccountId: account.id,
-      participantId: data.participantId,
-      participantUsername: data.participantUsername ?? null,
-      zernioConversationId: data.zernioConversationId,
-    },
-    update: {},
-  });
+  if (!record) {
+    record = await prisma.setterConversation.upsert({
+      where: { instagramAccountId_participantId: { instagramAccountId: account.id, participantId: data.participantId } },
+      create: {
+        instagramAccountId: account.id,
+        participantId: data.participantId,
+        participantUsername: data.participantUsername ?? null,
+        zernioConversationId: data.zernioConversationId,
+      },
+      update: {},
+    });
+    await recordOpened({ record, reason: "plantilla" });
+  }
   await cancelReminder(record.id);
   await prisma.setterConversation.update({
     where: { id: record.id },
@@ -218,14 +331,17 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     return;
   }
 
+  const username = data.participantUsername ?? record.participantUsername ?? undefined;
   let reply: SetterReply;
   try {
     reply = await generateReply({
       config,
-      thread,
+      thread: config.dryRun ? await withEarlierDrafts(thread, record) : thread,
       now,
-      participantName: data.participantUsername ?? record.participantUsername ?? undefined,
+      participantName: username,
       handover: await loadHandover(record),
+      lessons: await loadLessons(account.id),
+      slots: slotLookupFor(config),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -234,15 +350,10 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     return;
   }
 
+  const linkSent = reply.mensajes.some((m) => config.links.some((link) => m.includes(link.url)));
+
   if (config.dryRun) {
-    await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "DRAFT", detail: { ...reply } });
-    const who = data.participantUsername ? `@${data.participantUsername}` : "alguien";
-    const bubbles = reply.mensajes.map((m) => `«${m}»`).join("\n");
-    await sendAlert({
-      config,
-      target: "reviewer",
-      text: `[PRUEBA] Setter → ${who} (${reply.fase}, ${reply.accion}: ${reply.motivo})\n${bubbles || "(sin mensaje)"}`,
-    });
+    await reviewDraft({ config, account, record, data, reply, thread, linkSent, username });
     return;
   }
 
@@ -262,7 +373,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     throw error;
   }
 
-  const linkSent = reply.mensajes.some((m) => config.links.some((link) => m.includes(link.url)));
+  const program = decidedProgram(reply);
   record = await prisma.setterConversation.update({
     where: { id: record.id },
     data: {
@@ -270,10 +381,37 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       turns: { increment: 1 },
       lastReplyAt: new Date(),
       ...(linkSent ? { linkSent: true } : {}),
+      ...(program ? { program } : {}),
       ...(reply.accion === "cerrar" ? { status: "CLOSED", statusReason: reply.motivo } : {}),
     },
   });
   await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "REPLY_SENT", detail: { ...reply } });
+  const slotAlreadyRequested = record.stage === "SLOT_REQUESTED";
+  for (const move of stagesFor(reply, linkSent)) await moveStage({ record, ...move });
+
+  if (reply.accion === "pedir_hueco") {
+    await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "SLOT_REQUEST", detail: { programa: program, hueco: reply.hueco } });
+    await sendAlert({
+      config,
+      target: "owner",
+      // A second request in the same conversation carries new data (her email, another day).
+      subject: `${slotAlreadyRequested ? "Datos nuevos · " : ""}Llamada: @${username ?? "alguien"}${program ? ` (${program})` : ""}`,
+      text: `Setter: @${username ?? "alguien"} quiere la llamada. Agéndala y confírmasela por DM.`,
+      details: slotLines(reply, username),
+      links: callLinks(config, record, username),
+    });
+  }
+
+  const notice = reply.avisar?.trim();
+  if (notice && reply.accion !== "pasar_a_humano" && !(await noticeAlreadySent(record.id))) {
+    await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "NOTICE", detail: { text: notice } });
+    await sendAlert({
+      config,
+      target: "owner",
+      subject: `Para que lo sepas: @${username ?? "alguien"}`,
+      text: `Setter: sigo con @${username ?? "alguien"}, pero para que lo sepas: ${notice}. ${dmLink(username)}`,
+    });
+  }
 
   if (reply.accion === "pasar_a_humano") {
     await handOff({ config, record, job: data, reason: reply.motivo });
@@ -293,6 +431,67 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       { jobId: reminderJobId(record.id), delay: Math.max(0, at.getTime() - Date.now()), attempts: 1 }
     );
   }
+}
+
+/**
+ * Dry run: save the draft and send it to the reviewer with a link to approve
+ * or correct it, plus what the owner would have received. Stage changes are
+ * recorded as dry runs; the conversation keeps its real stage.
+ */
+async function reviewDraft({
+  config,
+  account,
+  record,
+  data,
+  reply,
+  thread,
+  linkSent,
+  username,
+}: {
+  config: SetterConfig;
+  account: { id: string; instagramId: string };
+  record: SetterConversationRow;
+  data: SetterReplyJob;
+  reply: SetterReply;
+  thread: ThreadMessage[];
+  linkSent: boolean;
+  username?: string;
+}) {
+  const eventId = await logEvent({
+    conversationId: record.id,
+    instagramAccountId: account.instagramId,
+    participantId: data.participantId,
+    kind: "DRAFT",
+    detail: { ...reply, contexto: recentIncoming(thread) },
+  });
+  for (const move of stagesFor(reply, linkSent)) await moveStage({ record, ...move, dryRun: true });
+  if (reply.accion === "pasar_a_humano" || reply.accion === "no_contestar") {
+    await moveStage({ record, to: "HANDED_OFF", reason: reply.motivo, dryRun: true });
+  }
+
+  const who = username ? `@${username}` : "alguien";
+  const bubbles = reply.mensajes.map((m) => `«${m}»`).join("\n");
+  const program = decidedProgram(reply);
+  const owner = config.ownerName;
+  const wouldSend: string[] = [];
+  if (reply.accion === "pedir_hueco") wouldSend.push(`A ${owner} le llegaría la petición de llamada:`, ...slotLines(reply, username));
+  if (reply.avisar?.trim()) wouldSend.push(`A ${owner} le llegaría este aviso: ${reply.avisar.trim()}`);
+  if (reply.accion === "pasar_a_humano" || reply.accion === "no_contestar") wouldSend.push(`Pasaría la conversación a ${owner}: ${reply.motivo}`);
+
+  const review = eventId ? setterLink(config.publicUrl, "review", eventId) : null;
+  const lessons = setterLink(config.publicUrl, "lessons", account.id);
+  await sendAlert({
+    config,
+    target: "reviewer",
+    subject: `[PRUEBA] Borrador para ${who} (${reply.fase})`,
+    text: `[PRUEBA] Setter → ${who} (${reply.fase}, ${reply.accion}${program ? `, ${program}` : ""}: ${reply.motivo})\n${bubbles || "(sin mensaje)"}`,
+    details: wouldSend,
+    links: [
+      ...(review ? [{ label: "Aprobar o corregir", url: review }] : []),
+      ...(lessons ? [{ label: "Reglas aprendidas", url: lessons }] : []),
+      { label: "Abrir el DM", url: dmLink(username) },
+    ],
+  });
 }
 
 /** The person stopped answering: one reminder, only inside Meta's 24 h window. */
