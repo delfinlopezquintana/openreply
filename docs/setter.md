@@ -12,6 +12,7 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
 1. Llega un DM por el webhook de Zernio (`app/api/zernio/webhook/...`). Si la cuenta está en la lista del setter, `lib/setter/enqueue.ts` pone en cola un trabajo `setter-reply` que espera 60 s. Cada mensaje nuevo de la misma persona reinicia esa espera, así que a varias burbujas seguidas se contesta una sola vez.
 2. El worker (`lib/setter/worker.ts`) carga la configuración de la cuenta, lee la conversación en Zernio y decide qué hacer (`lib/setter/decide.ts`):
    - Si la conversación todavía no es del setter, solo la coge cuando el último mensaje escrito a mano en la cuenta contiene la frase de la plantilla. Sin frase, nunca coge una a mano, y ni siquiera lee Zernio.
+   - También la coge si, después de la plantilla y sin respuesta de la persona, la cuenta mandó a mano hasta 2 recordatorios («Hola, todo bien?»). Las burbujas enviadas con menos de 30 min de diferencia cuentan como un solo envío. Si la persona ya había contestado y la cuenta siguió a mano, no la coge.
    - Si alguien escribe a mano desde la cuenta después de que el setter la coja, el setter se aparta para siempre (`OWNER_TOOK_OVER`).
    - Si la persona solo manda un audio o una foto, la conversación pasa a un humano.
    - Nunca contesta pasadas 23,5 h desde el último mensaje de la persona.

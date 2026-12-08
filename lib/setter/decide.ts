@@ -43,12 +43,45 @@ function isOwnerTyped(message: ThreadMessage, state: SetterState | null): boolea
   return !state || !isSetterMessage(message, state);
 }
 
+/** Hand-typed follow-ups («Hola, todo bien?») the account may send after the template, unanswered, and still let the setter start. */
+export const MAX_TEMPLATE_FOLLOW_UPS = 2;
+
+/** Bubbles closer than this to the previous one are the same send (an opening pasted in several bubbles). */
+const SAME_SEND_MS = 30 * 60_000;
+
+/**
+ * Whether the account's latest messages, with no answer in between, are the
+ * template typed by hand plus at most MAX_TEMPLATE_FOLLOW_UPS hand-typed sends.
+ */
+function openedByTemplate(thread: ThreadMessage[], phrase: string): boolean {
+  const lastOutgoing = thread.map((m) => m.direction).lastIndexOf("outgoing");
+  if (lastOutgoing < 0) return false;
+  let first = lastOutgoing;
+  while (first > 0 && thread[first - 1].direction === "outgoing") first--;
+  const unanswered = thread.slice(first, lastOutgoing + 1);
+
+  const templateAt = unanswered.findLastIndex((m) => isOwnerTyped(m, null) && containsTemplate(m.text, phrase));
+  if (templateAt < 0) return false;
+  const after = unanswered.slice(templateAt + 1);
+  if (!after.every((m) => isOwnerTyped(m, null))) return false;
+
+  let followUps = 0;
+  let previous = unanswered[templateAt].createdAt.getTime();
+  for (const m of after) {
+    if (m.createdAt.getTime() - previous >= SAME_SEND_MS) followUps++;
+    previous = m.createdAt.getTime();
+  }
+  return followUps <= MAX_TEMPLATE_FOLLOW_UPS;
+}
+
 /**
  * Decide what the setter does after the person wrote.
  *
- * - Not taken on yet: only start when the owner's last message is the template
- *   (never without a template phrase: campaigns register their conversations
- *   when they send the opening DM, so those arrive here already taken on).
+ * - Not taken on yet: only start when the account's last messages are the
+ *   template, or the template plus up to two hand-typed follow-ups the person
+ *   never answered (never without a template phrase: campaigns register their
+ *   conversations when they send the opening DM, so those arrive here already
+ *   taken on).
  * - Taken on: stop for good if the owner typed something after the setter took
  *   the conversation (the owner is talking now).
  * - Never answer when the newest message is already outgoing.
@@ -73,9 +106,7 @@ export function decide({
   if (state && state.status !== "ACTIVE") return { action: "ignore", reason: `status_${state.status.toLowerCase()}` };
 
   if (!state) {
-    if (!templatePhrase.trim()) return { action: "ignore", reason: "no_template" };
-    const lastOutgoing = [...thread].reverse().find((m) => m.direction === "outgoing");
-    if (!lastOutgoing || !isOwnerTyped(lastOutgoing, null) || !containsTemplate(lastOutgoing.text, templatePhrase)) {
+    if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase)) {
       return { action: "ignore", reason: "no_template" };
     }
   } else {

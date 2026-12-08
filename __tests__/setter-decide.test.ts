@@ -3,6 +3,7 @@ import {
   containsTemplate,
   decide,
   insideMessagingWindow,
+  MAX_TEMPLATE_FOLLOW_UPS,
   reminderAt,
   withoutTrailingAutomated,
   type SetterState,
@@ -94,6 +95,54 @@ describe("setter decision", () => {
   it("hands audio-only answers to the owner", () => {
     const thread = [msg("outgoing", TEMPLATE, 120), msg("incoming", "", 5, { hasAttachments: true })];
     expect(decide({ ...base, state: null, thread })).toEqual({ action: "handoff", reason: "attachment_only" });
+  });
+});
+
+describe("setter start after the account's hand-typed follow-up", () => {
+  const DAY = 60 * 24;
+
+  it("starts when she answers the «todo bien?» sent after an unanswered template", () => {
+    const thread = [msg("outgoing", TEMPLATE, 2 * DAY), msg("outgoing", "Hola Ana, todo bien? ✨", DAY), msg("incoming", "sii todo bien y tú?", 5)];
+    expect(decide({ ...base, state: null, thread })).toEqual({ action: "reply", start: true });
+  });
+
+  it("does not start when she had answered and the account went on by hand", () => {
+    const thread = [
+      msg("outgoing", TEMPLATE, 2 * DAY),
+      msg("incoming", "piloto automático", DAY + 60),
+      msg("outgoing", "Hola Ana, todo bien?", DAY),
+      msg("incoming", "sí!", 5),
+    ];
+    expect(decide({ ...base, state: null, thread })).toEqual({ action: "ignore", reason: "no_template" });
+  });
+
+  it("does not start on a «todo bien?» without the template before it", () => {
+    const thread = [msg("outgoing", "Hola Ana, todo bien?", DAY), msg("incoming", "sí!", 5)];
+    expect(decide({ ...base, state: null, thread })).toEqual({ action: "ignore", reason: "no_template" });
+  });
+
+  it("counts an opening pasted in several bubbles as one send", () => {
+    const thread = [
+      msg("outgoing", "Hola Ana, qué tal estás?🤍", 3 * DAY),
+      msg("outgoing", TEMPLATE, 3 * DAY - 0.2),
+      msg("outgoing", "por eso me gusta conocer a quien me empieza a seguir", 3 * DAY - 0.4),
+      msg("outgoing", "Cuéntame, con qué te identificas más?", 3 * DAY - 0.6),
+      msg("outgoing", "Hola Ana, todo bien?", 2 * DAY),
+      msg("outgoing", "Hola Ana 💫", DAY),
+      msg("incoming", "perdona! sí", 5),
+    ];
+    expect(decide({ ...base, state: null, thread })).toEqual({ action: "reply", start: true });
+  });
+
+  it(`stops after ${MAX_TEMPLATE_FOLLOW_UPS} follow-ups`, () => {
+    const followUps = Array.from({ length: MAX_TEMPLATE_FOLLOW_UPS + 1 }, (_, i) => msg("outgoing", "Hola Ana, todo bien?", (MAX_TEMPLATE_FOLLOW_UPS + 1 - i) * DAY));
+    const thread = [msg("outgoing", TEMPLATE, (MAX_TEMPLATE_FOLLOW_UPS + 2) * DAY), ...followUps, msg("incoming", "hola!", 5)];
+    expect(decide({ ...base, state: null, thread }).action).toBe("ignore");
+  });
+
+  it("does not count an automated send as the account's follow-up", () => {
+    const thread = [msg("outgoing", TEMPLATE, 2 * DAY), msg("outgoing", "mira esto", DAY, { sentVia: "automation" }), msg("incoming", "vale", 5)];
+    expect(decide({ ...base, state: null, thread }).action).toBe("ignore");
   });
 });
 
