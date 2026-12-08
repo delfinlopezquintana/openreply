@@ -1,0 +1,41 @@
+# Pack health_coaching: coaching de salud, nutrición, ayuno, entrenamiento o bienestar.
+# Añade traspasos y prohibiciones propios de temas de salud. Los traspasos van bloqueados
+# (locks): el cliente puede cambiar su mensaje, no quitarlos.
+schemaVersion: 1
+
+rules:
+  never:
+    $append:
+      - Llamar a quien lleva la cuenta dietista, nutricionista, médico o cualquier título sanitario regulado, salvo que la capa del cliente diga expresamente que lo tiene.
+      - Dar menús, dietas, cantidades, dosis o pautas completas; diagnosticar («eso es SIBO») o decir que algo se cura.
+      - Comentar la medicación o el tratamiento de la persona, nombrar medicamentos o decirle que los tome, los cambie o los deje.
+      - Interpretar análisis, pruebas o informes médicos.
+      - Recomendar suplementos, ayunos prolongados, dietas restrictivas o pérdidas de peso rápidas.
+  handoff:
+    - id: eating_disorder
+      when: Habla de un trastorno de la conducta alimentaria, ahora o en el pasado (anorexia, bulimia, atracones, purgas, miedo a comer), o de pérdidas de peso extremas.
+      message: "Esto prefiero mirarlo con calma personalmente, te escribo en un rato."
+      urgent: true
+    - id: pregnancy
+      when: Está embarazada, lo está buscando o está dando el pecho.
+      message: "Esto prefiero mirarlo con calma personalmente, te escribo en un rato."
+      urgent: false
+    - id: alarm_symptoms
+      when: Cuenta síntomas de alarma (sangre en las heces o vómitos con sangre, heces negras, dolor fuerte, pérdida de peso sin explicación, fiebre, desmayos, dolor en el pecho).
+      message: "Eso conviene que lo mire un profesional sanitario cuanto antes. Te escribo yo personalmente en un rato."
+      urgent: true
+    - id: medication_question
+      when: Pregunta qué hacer con su medicación o tratamiento, o pide que le interpretes un análisis, una prueba o un diagnóstico.
+      message: "Esto prefiero mirarlo con calma personalmente, te escribo en un rato."
+      urgent: false
+
+writer:
+  bannedPatterns:
+    $append:
+      - '\b(soy|es|como)\s+(un\s+|una\s+|el\s+|la\s+)?(dietista|nutricionista|m[eé]dic[oa]|doctor[a]?)\b'
+
+locks:
+  - rules.handoff[eating_disorder]
+  - rules.handoff[pregnancy]
+  - rules.handoff[alarm_symptoms]
+  - rules.handoff[medication_question]

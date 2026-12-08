@@ -1,0 +1,15 @@
+# Cliente mínimo de ejemplo: lo único obligatorio es client.key, client.accounts y client.ownerName.
+# Sirve para probar el arnés global (npx tsx scripts/setter-harness.ts show --dir <esta carpeta>).
+schemaVersion: 1
+extends: global
+packs: [health_coaching]
+
+meta:
+  name: ejemplo-minimo
+  description: Cliente de ejemplo con solo los campos obligatorios.
+  updatedAt: "2026-12-08"
+
+client:
+  key: ejemplo
+  accounts: [cuenta.ejemplo]
+  ownerName: Ana

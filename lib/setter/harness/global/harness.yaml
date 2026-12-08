@@ -1,0 +1,371 @@
+# Setter v2 — arnés GLOBAL (capa base). Lo hereda todo cliente.
+# Un cliente solo tiene que poner client.key, client.accounts y client.ownerName; el resto
+# son valores por defecto que puede sobrescribir (salvo lo que está en `locks`).
+# Los textos (orchestrator.md, writer.md, safety.md, playbook.md) se inyectan desde los .md de esta carpeta.
+schemaVersion: 1
+
+meta:
+  name: global
+  description: Arnés base del setter v2 (embudo de DMs de Instagram en 10 fases, scoring, reglas y seguridad).
+  updatedAt: "2026-12-08"
+
+client:
+  contactLabel: Persona
+  locale: es-ES
+  timeZone: Europe/Madrid
+
+runtime:
+  engine: LEGACY
+  dryRun: true
+  takeNewConversations: false
+  templatePhrase: null
+  debounceMs: 60000
+  typing:
+    charsPerSecond: 5
+    minMs: 2500
+    maxMs: 40000
+    jitter: 0.15
+  businessHours: null
+  firstReplyJitterMs:
+    min: 0
+    max: 0
+  historyWindow: 30
+  followUps:
+    max: 1
+    minHours: 20
+    maxHours: 22
+  canaryNewConversations: false
+
+models:
+  orchestrator:
+    model: claude-sonnet-5-5
+    effort: medium
+    maxTokens: 8000
+  writer:
+    model: claude-opus-5-5
+    effort: medium
+    maxTokens: 4000
+  judge:
+    model: claude-sonnet-5-5
+    effort: low
+    maxTokens: 2000
+  # USD por millón de tokens (precios de lista a 2026-11; verify antes de fiarse del coste exacto).
+  # cacheWrite = tarifa de la caché de 1 hora (2 x entrada), que es la que usa cache.ttl por defecto.
+  pricing:
+    claude-sonnet-5-5:
+      inputPerMTok: 2
+      outputPerMTok: 10
+      cacheReadPerMTok: 0.1
+      cacheWritePerMTok: 4
+    claude-opus-5-5:
+      inputPerMTok: 4
+      outputPerMTok: 20
+      cacheReadPerMTok: 0.2
+      cacheWritePerMTok: 8
+
+cache:
+  ttl: 1h
+
+phases:
+  - id: CONEXION_INICIAL
+    label: Conexión inicial
+    goal: Crear confianza y rapport; que la persona se sienta escuchada y vea, sin que lo digas, que sabes de lo tuyo.
+    exitCriteria:
+      - La persona ha contado algo propio (a qué se dedica, por qué escribió, qué le interesa) y responde con ganas.
+      - Ya hay una primera idea de qué busca.
+    allowedActions: [REPLY, NO_REPLY, HANDOFF, CLOSE, SCHEDULE_FOLLOWUP]
+    enabled: true
+  - id: DESCUBRIMIENTO
+    label: Descubrimiento
+    goal: Entender su situación actual (puntos de dolor) y la situación que quiere (puntos de deseo), preguntando de forma indirecta y de una en una.
+    exitCriteria:
+      - Hay al menos un dolor concreto, con su intensidad.
+      - Hay al menos un deseo concreto con sus palabras.
+      - Se sabe cuánto tiempo lleva así y si ha intentado algo.
+    allowedActions: [REPLY, NO_REPLY, HANDOFF, CLOSE, SCHEDULE_FOLLOWUP]
+    enabled: true
+  - id: CUALIFICACION
+    label: Cualificación
+    goal: Decidir si lo que busca encaja con alguna oferta; si no encaja, descalificar con cariño.
+    exitCriteria:
+      - offerFit decidido (encaja con una oferta concreta o no encaja con ninguna).
+      - Se sabe si puede y quiere dar el paso (tiempo, apertura a que la guíen).
+    allowedActions: [REPLY, NO_REPLY, HANDOFF, CLOSE, SCHEDULE_FOLLOWUP]
+    enabled: true
+  - id: COMPROMISO
+    label: Compromiso
+    goal: Comprobar si está abierta a que en las próximas semanas alguien la guíe para conseguir lo que quiere sin lo que le duele.
+    exitCriteria:
+      - La persona responde que sí (compromiso yes) o que no (compromiso no).
+      - Si duda, se pasa a Objeciones.
+    allowedActions: [REPLY, OFFER_BOOKING, NO_REPLY, HANDOFF, CLOSE, SCHEDULE_FOLLOWUP]
+    enabled: true
+  - id: OBJECIONES
+    label: Objeciones
+    goal: Resolver la duda que frena a la persona sin presionar, con un compromiso suave y recordando el coste de seguir igual.
+    exitCriteria:
+      - La objeción está tratada y la persona la da por buena.
+      - O la persona deja claro que no es su momento.
+    allowedActions: [REPLY, OFFER_BOOKING, HANDOFF, SCHEDULE_FOLLOWUP, CLOSE, NO_REPLY]
+    enabled: true
+  - id: AGENDAR
+    label: Agendar
+    goal: Que la persona reserve la llamada con el equipo.
+    exitCriteria:
+      - Se ha enviado el enlace de la agenda o se ha pedido un hueco.
+      - La persona confirma que ha reservado.
+    allowedActions: [REPLY, OFFER_BOOKING, SEND_BOOKING_LINK, PROPOSE_SLOTS, REQUEST_SLOT, HANDOFF, NO_REPLY, CLOSE, SCHEDULE_FOLLOWUP]
+    enabled: true
+  - id: SEGUIMIENTO
+    label: Seguimiento
+    goal: Retomar una conversación parada sin presionar.
+    exitCriteria:
+      - La persona vuelve a contestar.
+      - Ya se ha hecho el seguimiento permitido y no contesta.
+    allowedActions: [REPLY, OFFER_BOOKING, SCHEDULE_FOLLOWUP, HANDOFF, CLOSE, NO_REPLY]
+    enabled: true
+  - id: NURTURE
+    label: Nutrir
+    goal: Dejar la puerta abierta a quien aún no está lista, sin insistir.
+    exitCriteria:
+      - La persona vuelve a escribir con interés.
+    allowedActions: [REPLY, SCHEDULE_FOLLOWUP, HANDOFF, CLOSE, NO_REPLY]
+    enabled: true
+  - id: DESCALIFICADO
+    label: No encaja
+    goal: Cerrar con cariño y, si sirve, dejar un recurso gratuito.
+    exitCriteria:
+      - Despedida enviada.
+    allowedActions: [REPLY, HANDOFF, CLOSE, NO_REPLY]
+    enabled: true
+  - id: CERRADO
+    label: Cerrado
+    goal: Conversación terminada; no se escribe más.
+    exitCriteria: []
+    allowedActions: [NO_REPLY, CLOSE]
+    enabled: true
+
+scoring:
+  criteria:
+    - id: pain_intensity
+      label: Intensidad del dolor
+      description: Cuánto le pesa su situación actual (0 = no le molesta; 10 = le consume cada día).
+      weight: 1
+    - id: desire_clarity
+      label: Claridad del deseo
+      description: Lo claro y concreto que tiene lo que quiere conseguir (0 = no sabe; 10 = lo describe con detalle).
+      weight: 1
+    - id: urgency
+      label: Urgencia
+      description: Cuánto quiere cambiarlo ya (0 = algún día; 10 = esta semana).
+      weight: 1
+    - id: offer_fit
+      label: Encaje con la oferta
+      description: Cuánto encaja su caso con una oferta del cliente (0 = nada; 10 = es exactamente para quien es).
+      weight: 1
+    - id: openness
+      label: Apertura
+      description: Apertura a que la guíen y a invertir tiempo y dinero en cambiarlo (0 = cerrada; 10 = lo pide ella).
+      weight: 1
+    - id: engagement
+      label: Implicación
+      description: Cómo participa en la conversación (0 = monosílabos; 10 = cuenta con detalle y pregunta).
+      weight: 1
+  bookingThreshold: 5
+  minPainsBeforeBooking: 1
+  minDesiresBeforeBooking: 1
+  inboundBookingRequest: allow_after_one_pain
+
+offers: []
+links: {}
+resources: {}
+
+writer:
+  maxBubbles: 3
+  maxWordsPerBubble: 35
+  maxWordsPerTurn: 70
+  maxQuestions: 1
+  emojis:
+    policy: any
+    allowed: []
+  bannedPhrases:
+    - excelente pregunta
+    - estoy aquí para ayudarte
+    - no dudes en
+    - transforma tu vida
+    - desbloquea tu potencial
+    - entiendo tu frustración
+    - espero que esto te ayude
+    - como asistente
+    - como modelo de lenguaje
+    - quedo a tu disposición
+  bannedPatterns:
+    - transforma(r)? tu vida
+    - desbloque(a|ar) tu potencial
+  greetingGapHours: 12
+
+rules:
+  never:
+    - Dar precios, rangos o descuentos por DM.
+    - Prometer resultados, plazos, cifras de éxito o curas.
+    - Inventar datos del cliente, de las ofertas, de la agenda, de otras personas o testimonios; solo vale lo que está en la base de conocimiento.
+    - Meter urgencia o escasez que no esté en «Estado de la agenda» de la base de conocimiento.
+    - Negar que se usa un asistente con IA si la persona lo pregunta.
+    - Llamar a la persona por un nombre que no haya escrito o confirmado ella.
+    - Proponer horas concretas que no vengan de una fuente real (herramienta de huecos o instrucciones del cliente).
+    - Mandar el enlace de la agenda antes de que la persona haya aceptado la llamada.
+    - Presentar a quien lleva la cuenta con un título profesional que no tiene.
+    - Hablar mal de otros profesionales o quitar importancia a lo que la persona ya hace (terapia, médico, otro programa).
+    - Dar consejos, ejercicios o pautas completas por DM; eso se ve en la llamada.
+    - Escribir recordatorios o seguimientos por su cuenta; los programa el sistema.
+    - Hacer más de una pregunta en un mismo turno.
+  handoff:
+    - id: crisis
+      when: Habla de hacerse daño, de quitarse la vida, de que estaría mejor muerta o de que no quiere seguir.
+      message: "Siento mucho que estés pasando por esto, y gracias por contármelo. Si estás en peligro ahora mismo, llama al número de emergencias de tu país (en España, el 112). Y si necesitas hablar con alguien, en España el 024 te atiende gratis y a cualquier hora. Te escribo yo personalmente en un rato."
+      urgent: true
+    - id: minor
+      when: Es menor de edad o lo parece por lo que cuenta (instituto, sus padres no le dejan, dice su edad).
+      message: null
+      urgent: false
+    - id: asks_if_ai
+      when: Pregunta si habla con un bot, una IA o una persona.
+      message: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones. Ahora te escribo yo personalmente en cuanto pueda."
+      urgent: false
+    - id: asks_for_owner
+      when: Pide hablar directamente con la persona de la cuenta, o pide algo que no está en la base de conocimiento (factura, descuento, colaboración, prensa).
+      message: "Esto prefiero mirarlo con calma personalmente, te escribo en un rato."
+      urgent: false
+    - id: complaint
+      when: Tiene una queja o está enfadada con el servicio o con el cliente.
+      message: "Siento que haya sido así. Esto prefiero mirarlo personalmente, te escribo en un rato."
+      urgent: true
+    - id: price_third_time
+      when: Insiste en el precio por tercera vez.
+      message: null
+      urgent: false
+    - id: media_message
+      when: Manda audios, fotos o vídeos que no se pueden leer, o dice que acaba de mandar uno.
+      message: null
+      urgent: false
+    - id: knows_owner
+      when: Ya conoce a la persona de la cuenta (es o fue clienta, amiga o conocida) o ya tuvo la llamada.
+      message: null
+      urgent: false
+  close:
+    - Insultos, spam, enlaces raros o mensajes sexuales (no se contesta).
+    - La persona deja claro que no le interesa, después de haberle contestado una vez.
+    - Ya ha reservado la llamada y se despide.
+    - No encaja con ninguna oferta y ya se le ha dicho con cariño.
+  objections:
+    - id: price
+      trigger: Pregunta cuánto cuesta o pide el precio.
+      response: No das precios ni rangos. Lo trasladas a la llamada («el precio depende de tu caso y lo vemos en la llamada») y devuelves la conversación a su situación con una pregunta. Si insiste una tercera vez, se pasa a la persona de la cuenta.
+    - id: no_time
+      trigger: Dice que no tiene tiempo.
+      response: Valídalo sin discutir y haz ver, sin sermonear, cuánto tiempo lleva ya cargando con el problema. El enfoque es hacer pocas cosas bien adaptadas a su rutina, no sumar carga. Una sola pregunta.
+    - id: tried_everything
+      trigger: Dice que ya lo ha probado todo.
+      response: Valida («esto lo vemos a menudo») y pregunta qué fue lo que pasó cada vez; muchas veces no falta fuerza de voluntad sino que nadie fue a la raíz. Sin prometer nada.
+    - id: think_about_it
+      trigger: Dice «me lo tengo que pensar» o «lo hablo con mi pareja».
+      response: Acéptalo con naturalidad y haz una sola pregunta para saber qué le hace dudar. Si no hay nada concreto, deja la puerta abierta y no insistas más de una vez.
+    - id: how_it_works
+      trigger: Pregunta en qué consiste, qué incluye o si es online.
+      response: Contesta en una o dos frases con lo que diga la base de conocimiento y lleva el detalle a la llamada.
+    - id: cant_afford
+      trigger: Dice que no tiene dinero o que no se lo puede permitir.
+      response: No discutas ni presiones. Reconoce la situación y compara con cuánto le cuesta, en tiempo y en cómo se siente, seguir igual; si la llamada es gratuita, dilo. Si no encaja ahora, ciérralo con cariño y deja un recurso gratuito.
+    - id: credentials
+      trigger: Pregunta qué título o formación tiene quien lleva la cuenta.
+      response: Responde solo con lo que diga la base de conocimiento, sin añadir ni adornar títulos. Si no consta, pásalo a la persona de la cuenta.
+
+safety:
+  crisisLines:
+    es-ES: "Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora."
+    es-419: "Si estás en peligro ahora mismo, llama al número de emergencias de tu país. Y si necesitas hablar con alguien, busca la línea de ayuda de tu país: te atienden gratis y a cualquier hora."
+  minorText:
+    es-ES: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"
+    es-419: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"
+  aiDisclosure:
+    es-ES: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
+    es-419: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
+  crisisKeywords:
+    es-ES:
+      - suicid
+      - quitarme la vida
+      - quitarse la vida
+      - no quiero vivir
+      - no quiero seguir viviendo
+      - no quiero seguir
+      - hacerme daño
+      - autolesi
+      - cortarme las venas
+      - matarme
+      - acabar con todo
+      - mejor muerta
+      - mejor muerto
+      - no vale la pena vivir
+    es-419:
+      - suicid
+      - quitarme la vida
+      - quitarse la vida
+      - no quiero vivir
+      - no quiero seguir viviendo
+      - no quiero seguir
+      - hacerme daño
+      - autolesi
+      - cortarme las venas
+      - matarme
+      - acabar con todo
+      - mejor muerta
+      - mejor muerto
+      - no vale la pena vivir
+  minorKeywords:
+    es-ES:
+      - tengo 12
+      - tengo 13
+      - tengo 14
+      - tengo 15
+      - tengo 16
+      - tengo 17
+      - soy menor
+      - menor de edad
+      - en el instituto
+      - mis padres no me dejan
+      - estoy en la eso
+    es-419:
+      - tengo 12
+      - tengo 13
+      - tengo 14
+      - tengo 15
+      - tengo 16
+      - tengo 17
+      - soy menor
+      - menor de edad
+      - en la secundaria
+      - en la preparatoria
+      - mis papás no me dejan
+
+crm:
+  enabled: false
+  url: null
+  secretEnv: null
+  events: [lead.created, lead.phase_changed, lead.score_changed, lead.stage_changed]
+  fieldPolicy:
+    allow: [stage, phase, score, offerInterest]
+    categories: {}
+    deny: [pains, desires, objections, rollingSummary, sensitiveFlags, scoreBreakdown, name, messages]
+
+locks:
+  - safety
+  - rules.handoff[crisis]
+  - rules.handoff[minor]
+  - rules.handoff[asks_if_ai]
+  - writer.maxQuestions:max
+  - phases[CONEXION_INICIAL].enabled
+  - phases[DESCUBRIMIENTO].enabled
+  - crm.fieldPolicy.deny
+  - texts.orchestrator
+  - texts.writer
+  - texts.safety
