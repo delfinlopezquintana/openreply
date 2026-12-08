@@ -31,6 +31,10 @@
  *   SETTER_ALERT_PHONE / SETTER_ALERT_CALLMEBOT_KEY     owner's WhatsApp alerts (CallMeBot)
  *   SETTER_DRYRUN_PHONE / SETTER_DRYRUN_CALLMEBOT_KEY   reviewer's WhatsApp (CallMeBot)
  *   ANTHROPIC_API_KEY                   read by the Anthropic SDK
+ *   ANTHROPIC_API_KEY__<ACCOUNT>        that account's own Anthropic key, so its usage shows
+ *                                       apart in the Anthropic Console (default: the general
+ *                                       key). Not a SETTER_ variable: on its own it does not
+ *                                       give the account its own block of settings.
  *
  * Per-account settings: the same names with "__" and the account's username in
  * capitals ("." and other symbols become "_"), e.g. SETTER_PROMPT__MY_ACCOUNT.
@@ -99,6 +103,8 @@ export interface SetterConfig {
   publicUrl: string;
   /** Calendly Personal Access Token, to read free slots of the account's Calendly links. */
   calendlyToken?: string;
+  /** The account's own Anthropic key (ANTHROPIC_API_KEY__<ACCOUNT>); undefined: the general ANTHROPIC_API_KEY. */
+  anthropicApiKey?: string;
   alertPhone?: string;
   alertCallmebotKey?: string;
   dryRunPhone?: string;
@@ -160,6 +166,8 @@ export function getSetterConfig(username?: string | null): SetterConfig {
   const maxHours = Math.max(minHours, positive(shared("SETTER_REMINDER_MAX_HOURS"), 22));
   const bubbleDelay = shared("SETTER_BUBBLE_DELAY_MS");
   const calendarUrl = clean(content("SETTER_CALENDAR_URL"));
+  // Read whether or not the account has its own block: a key alone must not change its content.
+  const anthropicApiKey = username ? clean(process.env[`ANTHROPIC_API_KEY__${accountEnvSuffix(username)}`]) : "";
   return {
     enabled: isOn(general("SETTER_ENABLED"), false),
     accountUsernames: clean(general("SETTER_ACCOUNT_USERNAMES"))
@@ -191,6 +199,7 @@ export function getSetterConfig(username?: string | null): SetterConfig {
     knowledgePath: clean(content("SETTER_KNOWLEDGE_PATH")),
     publicUrl: clean(general("SETTER_PUBLIC_URL"), clean(general("NEXTAUTH_URL"))).replace(/\/+$/, ""),
     calendlyToken: clean(content("SETTER_CALENDLY_TOKEN")) || undefined,
+    anthropicApiKey: anthropicApiKey || undefined,
     alertPhone: clean(content("SETTER_ALERT_PHONE")) || undefined,
     alertCallmebotKey: clean(content("SETTER_ALERT_CALLMEBOT_KEY")) || undefined,
     dryRunPhone: clean(content("SETTER_DRYRUN_PHONE")) || undefined,

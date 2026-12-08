@@ -122,6 +122,7 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 | `SETTER_LINKS` | `ENLACE_A=https://… ENLACE_B=https://…` | Más enlaces, separados por espacios o saltos de línea: `[ENLACE_A]` en el prompt pasa a ser su enlace. Sirve para tener una agenda por programa |
 | `SETTER_REMINDER_AFTER_LINK` / `SETTER_REMINDER_NO_REPLY` | texto | El recordatorio, según se haya mandado el enlace o no |
 | `ANTHROPIC_API_KEY` | (secreto) | Solo en el worker |
+| `ANTHROPIC_API_KEY__<CUENTA>` | (secreto) | Solo en el worker. Clave propia de una cuenta, para ver su gasto aparte en la consola de Anthropic (mejor en un workspace suyo, con su tope al mes). Sin ella, la cuenta usa `ANTHROPIC_API_KEY` |
 | `SETTER_MODEL` / `SETTER_EFFORT` | `claude-opus-5-5` / `medium` | Modelo y esfuerzo |
 | `SETTER_DEBOUNCE_MS` | `60000` | Espera antes de contestar |
 | `SETTER_REMINDER_MIN_HOURS` / `_MAX_HOURS` | `20` / `22` | Ventana del recordatorio |
@@ -143,6 +144,7 @@ Con varias cuentas en la misma instalación, cada una lleva sus variables con `_
 - Su modo prueba está encendido mientras no ponga `SETTER_DRY_RUN__<CUENTA>=false`, aunque el general esté apagado.
 - Modelo, esfuerzo, esperas, proveedor de avisos y token del bot salen de las suyas si las tiene y, si no, de las generales.
 - `SETTER_ENABLED` y `SETTER_ACCOUNT_USERNAMES` son siempre generales: la cuenta tiene que estar en la lista.
+- `ANTHROPIC_API_KEY__<CUENTA>` es la clave de Anthropic de esa cuenta: su gasto sale aparte en la consola y, si llega al tope de su clave, solo se para su setter. No empieza por `SETTER_`, así que por sí sola no le da variables propias: una cuenta que usa las generales sigue con ellas aunque le pongas su clave.
 - Una cuenta sin variables propias usa las generales, como antes.
 
 ## Scripts locales

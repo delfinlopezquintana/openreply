@@ -183,11 +183,28 @@ export function cleanReply(reply: SetterReply): SetterReply {
   return { ...reply, mensajes };
 }
 
-let client: Anthropic | null = null;
+/** One client per Anthropic key; "" is the general ANTHROPIC_API_KEY. */
+const clients = new Map<string, Anthropic>();
+let testClient: Anthropic | null = null;
 
-/** Only for tests: the client generateReply uses. */
+/** Only for tests: the client generateReply uses, whatever the account's key. */
 export function setSetterClientForTests(fake: Anthropic | null) {
-  client = fake;
+  testClient = fake;
+}
+
+/**
+ * The client for an account: its own key (ANTHROPIC_API_KEY__<ACCOUNT>) when it
+ * has one, so its usage shows apart in the Anthropic Console; else the general key.
+ */
+export function setterClientFor(apiKey?: string): Anthropic {
+  if (testClient) return testClient;
+  const key = apiKey ?? "";
+  let found = clients.get(key);
+  if (!found) {
+    found = key ? new Anthropic({ apiKey: key }) : new Anthropic();
+    clients.set(key, found);
+  }
+  return found;
 }
 
 /**
@@ -262,7 +279,7 @@ export async function generateReply({
   /** When set, the model can look up free slots of these agendas before offering times. */
   slots?: SlotLookup;
 }): Promise<SetterReply> {
-  client ??= new Anthropic();
+  const client = setterClientFor(config.anthropicApiKey);
   const tools = slots?.links.length ? [slotsTool(slots)] : undefined;
   const messages: Anthropic.Beta.BetaMessageParam[] = [
     {

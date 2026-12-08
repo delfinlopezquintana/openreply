@@ -10,7 +10,9 @@ import {
 const saved = { ...process.env };
 
 function clearSetterEnv() {
-  for (const key of Object.keys(process.env)) if (key.startsWith("SETTER_")) delete process.env[key];
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("SETTER_") || key.startsWith("ANTHROPIC_API_KEY__")) delete process.env[key];
+  }
 }
 
 // Account A uses the general variables (as the first account always did);
@@ -130,6 +132,19 @@ describe("setter config per account", () => {
       alertProvider: "telegram",
       telegramBotToken: "token-general",
     });
+  });
+
+  it("reads each account's own Anthropic key without giving it its own block", () => {
+    process.env.ANTHROPIC_API_KEY__CUENTA_A = " sk-ant-de-A ";
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    process.env.ANTHROPIC_API_KEY__CUENTA_B = "sk-ant-de-B";
+    const a = getSetterConfig("cuenta_a");
+    expect(a).toMatchObject({ account: null, prompt: "prompt de A", anthropicApiKey: "sk-ant-de-A" });
+    expect(hasAccountSettings("cuenta_a")).toBe(false);
+    expect(getSetterConfig("cuenta.b")).toMatchObject({ account: "cuenta.b", anthropicApiKey: "sk-ant-de-B" });
+    // Without a username, or for an account without one, the general ANTHROPIC_API_KEY.
+    expect(getSetterConfig().anthropicApiKey).toBeUndefined();
+    expect(getSetterConfig("otra").anthropicApiKey).toBeUndefined();
   });
 
   it("ignores empty per-account variables when deciding whether an account has its own block", () => {
