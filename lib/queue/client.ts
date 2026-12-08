@@ -99,19 +99,65 @@ export interface SetterReminderJob {
   setterConversationId: string;
 }
 
+// AI setter v2 (shadow mode): run the orchestrator + writer beside the legacy
+// engine on the same thread and log the result; nothing is sent. The thread is
+// snapshotted when the job is queued so the shadow sees what legacy saw.
+export interface SetterShadowJob {
+  /** Optional only so the dm-worker helpers that read it from every job keep type-checking. */
+  accountConnectionId?: string;
+  instagramAccountId: string;
+  participantId: string;
+  /** Message id of the incoming message that triggered the legacy reply. */
+  triggerMessageId: string;
+  /** Messages of the thread, oldest first, with createdAt as an ISO string (it is JSON in Redis). */
+  threadSnapshot: Array<{
+    id: string;
+    direction: "incoming" | "outgoing";
+    text: string;
+    createdAt: string;
+    sentVia: string | null;
+    hasAttachments: boolean;
+    attachmentTypes?: string[];
+    storyReply?: boolean;
+    storyMention?: boolean;
+  }>;
+}
+
+// AI setter v2: the follow-up the orchestrator scheduled (state.followUp) is due.
+export interface SetterFollowupJob {
+  accountConnectionId?: string;
+  conversationId: string;
+  instagramAccountId: string;
+  participantId: string;
+}
+
+// AI setter v2: deliver one row of the CRM outbox (SetterCrmOutbox.id).
+export interface SetterCrmJob {
+  outboxId: string;
+  /** Optional: the outbox row knows its account; present only so dm-worker's failure logging can use it. */
+  accountConnectionId?: string;
+  instagramAccountId?: string;
+}
+
 export type DmQueueJob =
   | ProcessCommentJob
   | ProcessPostbackJob
   | ProcessFollowUpJob
   | ProcessMessageJob
   | SetterReplyJob
-  | SetterReminderJob;
+  | SetterReminderJob
+  | SetterShadowJob
+  | SetterFollowupJob
+  | SetterCrmJob;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
 export const SETTER_REPLY_JOB_NAME = "setter-reply";
 export const SETTER_REMINDER_JOB_NAME = "setter-reminder";
+export const SETTER_SHADOW_JOB_NAME = "setter-shadow";
+export const SETTER_FOLLOWUP_JOB_NAME = "setter-followup";
+export const SETTER_CRM_JOB_NAME = "setter-crm";
 
 let dmQueue: Queue<DmQueueJob> | null = null;
 

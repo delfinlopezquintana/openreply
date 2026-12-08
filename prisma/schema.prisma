@@ -530,6 +530,11 @@ model SetterLesson {
   /// SetterEvent.id of the draft it came from.
   draftEventId       String?
   active             Boolean  @default(true)
+  /// Setter v2: which agent the lesson is for ("orchestrator" | "writer");
+  /// null = both (and the legacy brain).
+  target             String?
+  /// Setter v2: higher first when lessons are trimmed to fit the prompt.
+  priority           Int      @default(0)
   createdAt          DateTime @default(now())
 
   @@index([instagramAccountId, active])
@@ -547,4 +552,148 @@ model SetterEvent {
 
   @@index([conversationId])
   @@index([createdAt])
+}
+
+// ─── AI setter v2 (orchestrator + writer, harness-driven) ───────────────────
+// Additive only. Same style as the models above: no relation fields, ids are
+// plain strings (SetterConversation.id, InstagramAccount.id).
+
+enum SetterEngine {
+  LEGACY  // the single-call brain (lib/setter/brain.ts)
+  SHADOW  // v2 runs on the side and is only logged; legacy still answers
+  V2      // orchestrator + writer answer
+}
+
+enum SetterRunMode {
+  LIVE     // the reply is sent
+  DRY_RUN  // a draft goes to the reviewer; nothing is sent
+  SHADOW   // computed beside the legacy engine; never sent
+}
+
+/// Per-account switch between engines and the client harness it uses.
+model SetterAccountSettings {
+  id                     String       @id @default(cuid())
+  instagramAccountId     String       @unique /// InstagramAccount.id
+  clientKey              String       /// harness client key, e.g. "yeimy"
+  engine                 SetterEngine @default(LEGACY)
+  /// Harness version to use instead of the active one; null = the active one.
+  pinnedHarnessVersion   Int?
+  crmEnabled             Boolean      @default(false)
+  /// When true, v2 takes only conversations that start now; the open ones stay on legacy.
+  canaryNewConversations Boolean      @default(false)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+}
+
+/// A published version of a client's resolved harness layer (the CLI inlines the
+/// markdown before uploading).
+model SetterHarnessVersion {
+  id         String   @id @default(cuid())
+  clientKey  String
+  version    Int
+  hash       String
+  content    Json
+  sourcePath String?
+  notes      String?
+  active     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([clientKey, version])
+  @@index([clientKey, active])
+}
+
+/// What the orchestrator knows about one conversation, carried between turns.
+model SetterConversationState {
+  id                     String       @id @default(cuid())
+  conversationId         String       @unique /// SetterConversation.id
+  engine                 SetterEngine
+  phase                  String
+  phaseHistory           Json
+  score                  Float?
+  scoreBreakdown         Json
+  pains                  Json
+  desires                Json
+  objections             Json
+  offerFit               Json
+  commitment             String
+  nameValue              String?
+  nameStatus             String
+  nextAction             String?
+  followUp               Json?
+  rollingSummary         String       @db.Text
+  summaryThroughMessageId String?
+  sensitiveFlags         String[]     @default([])
+  categories             Json
+  turns                  Int          @default(0)
+  /// Optimistic-lock counter: every write must name the version it read.
+  version                Int          @default(0)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+}
+
+/// One orchestrator + writer run, whatever its outcome.
+model SetterTurn {
+  id                 String        @id @default(cuid())
+  conversationId     String        /// SetterConversation.id
+  instagramAccountId String        /// InstagramAccount.id
+  /// Message id (Zernio) of the incoming message that triggered the turn.
+  triggerMessageId   String
+  jobId              String?
+  mode               SetterRunMode
+  engine             SetterEngine
+  harnessHash        String
+  harnessVersion     Int?
+  phaseBefore        String?
+  phaseAfter         String?
+  scoreBefore        Float?
+  scoreAfter         Float?
+  decision           Json
+  brief              Json?
+  bubbles            String[]      @default([])
+  validation         Json
+  repaired           Boolean       @default(false)
+  outcome            String
+  error              String?
+  latencyMs          Int
+  createdAt          DateTime      @default(now())
+
+  @@unique([conversationId, triggerMessageId, mode])
+  @@index([instagramAccountId, createdAt])
+}
+
+/// Tokens and cost of one LLM call, for per-account spend reports.
+model SetterLlmUsage {
+  id                 String   @id @default(cuid())
+  turnId             String?  /// SetterTurn.id
+  instagramAccountId String   /// InstagramAccount.id
+  agent              String   /// orchestrator | writer | repair | judge
+  model              String
+  inputTokens        Int
+  outputTokens       Int
+  cacheReadTokens    Int
+  cacheWriteTokens   Int
+  costMicroUsd       Int
+  latencyMs          Int
+  stopReason         String?
+  createdAt          DateTime @default(now())
+
+  @@index([instagramAccountId, createdAt])
+  @@index([turnId])
+}
+
+/// Transactional outbox of CRM events (lead created, phase or score changed…).
+model SetterCrmOutbox {
+  id                 String    @id @default(cuid())
+  instagramAccountId String    /// InstagramAccount.id
+  conversationId     String    /// SetterConversation.id
+  eventType          String
+  payload            Json
+  status             String    @default("PENDING") /// PENDING | SENT | FAILED | DEAD
+  attempts           Int       @default(0)
+  lastError          String?
+  dedupeKey          String    @unique
+  sentAt             DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([status, createdAt])
 }
