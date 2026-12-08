@@ -1,0 +1,67 @@
+/**
+ * Setter v2 — draft validation and deterministic sanitizing (pure).
+ *
+ * `validateBubbles` runs every validator and aggregates the violations
+ * (ok = no hard one). `sanitizeBubbles` applies only safe, mechanical fixes —
+ * strip disallowed emojis, markdown markers and extra whitespace, drop empty
+ * bubbles, cap the bubble count — and never rewrites a word of the wording.
+ * Whatever it cannot fix (too many questions, banned phrase…) is left for the
+ * repair step.
+ */
+
+import { validationResult, type ValidationResult, type Violation } from "../types";
+import { validateEmojis, stripDisallowedEmojis } from "./emojis";
+import { validateFormat } from "./format";
+import { validateGreeting } from "./greeting";
+import { bubbleCap, validateLength } from "./length";
+import { validateLinks } from "./links";
+import { validateName } from "./name";
+import { validatePhrases } from "./phrases";
+import { validateQuestions } from "./questions";
+import { validateThirdPerson } from "./third-person";
+import { hard, type Validator, type ValidatorCtx } from "./types";
+
+export type { ValidatorCtx } from "./types";
+
+const VALIDATORS: Validator[] = [
+  validateQuestions,
+  validateLength,
+  validateEmojis,
+  validatePhrases,
+  validateGreeting,
+  validateName,
+  validateLinks,
+  validateFormat,
+  validateThirdPerson,
+];
+
+export function validateBubbles(bubbles: string[], ctx: ValidatorCtx): ValidationResult {
+  const violations: Violation[] = [];
+  if (!bubbles.length) violations.push(hard("no_bubbles", "El mensaje no tiene ninguna burbuja."));
+  for (const validator of VALIDATORS) violations.push(...validator(bubbles, ctx));
+  return validationResult(violations);
+}
+
+function removeMarkdown(text: string): string {
+  return text
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*(?:[-*•]|\d{1,2}[.)])[ \t]+/gm, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1");
+}
+
+function collapseWhitespace(text: string): string {
+  return text
+    .replace(/[ \t\u00A0]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function sanitizeBubbles(bubbles: string[], ctx: ValidatorCtx): string[] {
+  const cleaned = bubbles
+    .map((b) => collapseWhitespace(removeMarkdown(stripDisallowedEmojis(b, ctx.harness))))
+    .filter((b) => b.length > 0);
+  return cleaned.slice(0, bubbleCap(ctx));
+}
