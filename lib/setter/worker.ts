@@ -27,6 +27,7 @@ import { rememberedConversationId } from "./enqueue";
 import { moveStage, recordOpened, type SetterStage } from "./stages";
 import { loadLessons } from "./lessons";
 import { setterLink } from "./links";
+import { typingDelayMs } from "./typing";
 
 type SetterConversationRow = Awaited<ReturnType<typeof prisma.setterConversation.findUnique>> & {};
 
@@ -198,9 +199,16 @@ async function sendBubbles({
   operationId: string;
 }) {
   for (const [index, text] of bubbles.entries()) {
-    if (index > 0 && config.bubbleDelayMs > 0) {
-      await sleep(config.bubbleDelayMs + Math.round(Math.random() * config.bubbleDelayMs));
-    }
+    // Wait as long as typing this bubble would take, so two long texts never land together.
+    const pause =
+      index > 0
+        ? typingDelayMs(text, {
+            minMs: config.bubbleDelayMs,
+            charsPerSecond: config.typingCharsPerSecond,
+            maxMs: config.typingMaxMs,
+          })
+        : 0;
+    if (pause > 0) await sleep(pause);
     const result = await sendDirectMessage({
       context: { ...context, operationId: `${operationId}:${index}` },
       instagramAccountId: account.instagramId,

@@ -17,7 +17,7 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
    - Si la persona solo manda un audio o una foto, la conversación pasa a un humano.
    - Nunca contesta pasadas 23,5 h desde el último mensaje de la persona.
 3. Claude (`lib/setter/brain.ts`) responde con el prompt de la cuenta, su base de conocimiento y lo aprendido de las correcciones. Si la cuenta tiene agenda de Calendly, antes puede consultar los huecos libres. Devuelve JSON:
-   - de 1 a 3 burbujas;
+   - de 1 a 3 burbujas, que se envían de una en una: antes de cada una, a partir de la segunda, el worker espera lo que tardaría una persona en escribirla (`lib/setter/typing.ts`);
    - una acción: `seguir`, `pedir_hueco`, `pasar_a_humano`, `no_contestar` o `cerrar`;
    - `programa`: el que encaja, con el nombre corto del prompt, `no_encaja` o `sin_decidir`;
    - `hueco`: disponibilidad, zona horaria y correo, solo con `pedir_hueco`;
@@ -124,7 +124,9 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 | `ANTHROPIC_API_KEY` | (secreto) | Solo en el worker |
 | `ANTHROPIC_API_KEY__<CUENTA>` | (secreto) | Solo en el worker. Clave propia de una cuenta, para ver su gasto aparte en la consola de Anthropic (mejor en un workspace suyo, con su tope al mes). Sin ella, la cuenta usa `ANTHROPIC_API_KEY` |
 | `SETTER_MODEL` / `SETTER_EFFORT` | `claude-opus-5-5` / `medium` | Modelo y esfuerzo |
-| `SETTER_DEBOUNCE_MS` | `60000` | Espera antes de contestar |
+| `SETTER_DEBOUNCE_MS` | `60000` | Espera antes de contestar, desde el último mensaje de la persona. Va en el worker y en la web (la web pone el retraso del trabajo). No hay forma de saber si la persona está escribiendo: Instagram no lo manda |
+| `SETTER_BUBBLE_DELAY_MS` | `2500` | Pausa mínima antes de cada burbuja después de la primera. `0` quita las pausas |
+| `SETTER_TYPING_CHARS_PER_SEC` / `SETTER_TYPING_MAX_MS` | `5` / `40000` | La pausa antes de cada burbuja es lo que tardaría una persona en escribirla (±15 %), entre la mínima y la máxima. Con `0` caracteres por segundo, solo la mínima |
 | `SETTER_REMINDER_MIN_HOURS` / `_MAX_HOURS` | `20` / `22` | Ventana del recordatorio |
 | `SETTER_ALERT_PROVIDER` | `email`, `telegram`, `callmebot` o `log` | Con `log`, o si falta algún dato, los avisos solo quedan en `OperationalEvent` |
 | `SETTER_ALERT_EMAIL` / `SETTER_DRYRUN_EMAIL` | correo | A quién le llegan los avisos y los borradores con `email`. El correo sale con `EMAIL_FROM` y `EMAIL_SERVER` o `RESEND_API_KEY` |

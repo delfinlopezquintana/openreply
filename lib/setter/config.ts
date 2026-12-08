@@ -89,8 +89,12 @@ export interface SetterConfig {
   model: string;
   effort: SetterEffort;
   debounceMs: number;
-  /** Pause between bubbles of one reply (plus up to the same again at random). */
+  /** Shortest pause before each bubble after the first; 0 turns pauses off. */
   bubbleDelayMs: number;
+  /** Typing speed for that pause: a longer bubble waits longer (see typing.ts). */
+  typingCharsPerSecond: number;
+  /** Longest pause before one bubble. */
+  typingMaxMs: number;
   reminderMinHours: number;
   reminderMaxHours: number;
   alertProvider: "log" | "callmebot" | "telegram" | "email";
@@ -165,6 +169,7 @@ export function getSetterConfig(username?: string | null): SetterConfig {
   const minHours = positive(shared("SETTER_REMINDER_MIN_HOURS"), 20);
   const maxHours = Math.max(minHours, positive(shared("SETTER_REMINDER_MAX_HOURS"), 22));
   const bubbleDelay = shared("SETTER_BUBBLE_DELAY_MS");
+  const typingSpeed = shared("SETTER_TYPING_CHARS_PER_SEC");
   const calendarUrl = clean(content("SETTER_CALENDAR_URL"));
   // Read whether or not the account has its own block: a key alone must not change its content.
   const anthropicApiKey = username ? clean(process.env[`ANTHROPIC_API_KEY__${accountEnvSuffix(username)}`]) : "";
@@ -190,6 +195,8 @@ export function getSetterConfig(username?: string | null): SetterConfig {
     effort: EFFORTS.includes(effort) ? effort : "medium",
     debounceMs: positive(shared("SETTER_DEBOUNCE_MS"), 60_000),
     bubbleDelayMs: bubbleDelay?.trim() === "0" ? 0 : positive(bubbleDelay, 2_500),
+    typingCharsPerSecond: typingSpeed?.trim() === "0" ? 0 : positive(typingSpeed, 5),
+    typingMaxMs: positive(shared("SETTER_TYPING_MAX_MS"), 40_000),
     reminderMinHours: Math.min(minHours, 23),
     reminderMaxHours: Math.min(maxHours, 23),
     alertProvider: ALERT_PROVIDERS.find((p) => p === clean(shared("SETTER_ALERT_PROVIDER")).toLowerCase()) ?? "log",
