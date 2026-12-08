@@ -158,6 +158,64 @@ describe("setter reply job", () => {
     expect(h.generateReply).not.toHaveBeenCalled();
   });
 
+  describe("when the owner steps in while the setter is writing", () => {
+    const base = () => [msg("outgoing", TEMPLATE, 120), msg("incoming", "por la tarde cualquier día menos miércoles", 2)];
+    const twoBubbles = { mensajes: ["Perfecto !!!", "Te dejo mi agenda"], accion: "seguir", motivo: "sigue", fase: "fase 5" };
+
+    it("sends nothing when the owner wrote after the reply was decided", async () => {
+      const thread = base();
+      h.fetchThread.mockResolvedValueOnce(thread).mockResolvedValueOnce([...thread, msg("outgoing", "Genial Rocio !", 0)]);
+      h.generateReply.mockResolvedValue(twoBubbles);
+      await processSetterReply(replyJob);
+      expect(h.sendDirectMessage).not.toHaveBeenCalled();
+      expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "OWNER_TOOK_OVER" }) }));
+      expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "TAKEOVER", detail: expect.objectContaining({ during: "reply", sentBubbles: 0 }) }) });
+      // No reminder for a conversation the owner has now.
+      expect(h.queueAdd).not.toHaveBeenCalledWith("setter-reminder", expect.anything(), expect.anything());
+    });
+
+    it("stops between bubbles: what went out stays, the rest is not sent", async () => {
+      const thread = base();
+      h.fetchThread
+        .mockResolvedValueOnce(thread)
+        .mockResolvedValueOnce(thread)
+        .mockResolvedValueOnce([...thread, msg("outgoing", "Perfecto !!!", 0, { sentVia: "api" }), msg("outgoing", "Genial Rocio !", 0)]);
+      h.generateReply.mockResolvedValue(twoBubbles);
+      await processSetterReply(replyJob);
+      expect(h.sendDirectMessage.mock.calls.map((c) => c[0].message)).toEqual(["Perfecto !!!"]);
+      expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "OWNER_TOOK_OVER" }) }));
+    });
+
+    it("is not fooled by its own bubbles, campaign sends or old automation buttons", async () => {
+      const thread = base();
+      const card = msg("outgoing", "", 0, { attachmentTypes: ["template"], hasAttachments: true });
+      h.fetchThread
+        .mockResolvedValueOnce(thread)
+        // Before the first bubble: only an old automation card has appeared.
+        .mockResolvedValueOnce([...thread, card])
+        .mockResolvedValue([
+          ...thread,
+          card,
+          msg("outgoing", "Perfecto !!!", 0, { sentVia: "api" }),
+          // Zernio may return the setter's bubble without sentVia for a moment: its text gives it away.
+          msg("outgoing", "Perfecto !!!", 0),
+        ]);
+      h.generateReply.mockResolvedValue(twoBubbles);
+      await processSetterReply(replyJob);
+      expect(h.sendDirectMessage).toHaveBeenCalledTimes(2);
+      expect(h.update.mock.calls.some(([arg]) => arg.data.status === "OWNER_TOOK_OVER")).toBe(false);
+    });
+
+    it("still sends when the thread cannot be read before a bubble", async () => {
+      const thread = base();
+      h.fetchThread.mockResolvedValueOnce(thread).mockRejectedValueOnce(new Error("zernio down")).mockResolvedValue(thread);
+      h.generateReply.mockResolvedValue(twoBubbles);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await processSetterReply(replyJob);
+      expect(h.sendDirectMessage).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("sends the crisis message, then hands off to the owner without a reminder", async () => {
     h.fetchThread.mockResolvedValue([msg("outgoing", TEMPLATE, 120), msg("incoming", "no quiero seguir viviendo", 2)]);
     h.generateReply.mockResolvedValue({ mensajes: ["gracias por confiar en mí… 024"], accion: "pasar_a_humano", motivo: "posible crisis", fase: "fase 1" });
@@ -507,7 +565,9 @@ describe("an account that takes new conversations (SETTER_TAKE_NEW_CONVERSATIONS
 
     await processSetterReply(replyJob);
 
-    expect(h.fetchThread).toHaveBeenCalledOnce();
+    // Read once to decide, then again right before each bubble (the owner may have stepped in).
+    expect(h.fetchThread).toHaveBeenCalled();
+    expect(h.fetchThread.mock.calls[0][0]).toMatchObject({ conversationId: "conv1" });
     expect(h.upsert).toHaveBeenCalledOnce();
     expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ toStage: "OPEN", reason: "la empezó la persona" }) });
     expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ handover: expect.objectContaining({ source: "contact", keywords: [] }) }));
@@ -617,6 +677,15 @@ describe("the link a campaign promised (SETTER_RESOURCES)", () => {
       await processSetterReply(replyJob);
       expect(sentTexts()).toEqual(["Genial", GUIDE]);
     }
+  });
+
+  it("tells the owner to send it when they step in before it went out", async () => {
+    const before = thread();
+    h.fetchThread.mockResolvedValueOnce(before).mockResolvedValue([...before, msg("outgoing", "Hola! te escribo yo", 0)]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo 🙌", "¿Desde cuándo te pasa?"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+    expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ target: "owner", text: expect.stringContaining(GUIDE) }));
   });
 
   it("leaves the reply alone when the model already sent it", async () => {

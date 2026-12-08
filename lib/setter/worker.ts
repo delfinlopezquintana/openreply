@@ -252,6 +252,7 @@ async function sendBubbles({
   bubbles,
   operationId,
   sent = [],
+  ownerWrote,
 }: {
   config: SetterConfig;
   context: ZernioContext;
@@ -262,7 +263,12 @@ async function sendBubbles({
   operationId: string;
   /** Filled with each bubble once it went out, so a caller knows how far it got if a send fails. */
   sent?: string[];
-}) {
+  /**
+   * Checked right before each bubble: true when someone from the account
+   * wrote by hand since the reply was decided. The rest is not sent.
+   */
+  ownerWrote?: () => Promise<boolean>;
+}): Promise<{ stoppedForOwner: boolean }> {
   for (const [index, text] of bubbles.entries()) {
     // Wait as long as typing this bubble would take, so two long texts never land together.
     const pause =
@@ -274,6 +280,9 @@ async function sendBubbles({
           })
         : 0;
     if (pause > 0) await sleep(pause);
+    // Writing the reply takes seconds and the pauses up to tens of seconds:
+    // the owner may have stepped in meanwhile, and then the setter stays quiet.
+    if (ownerWrote && (await ownerWrote())) return { stoppedForOwner: true };
     const result = await sendDirectMessage({
       context: { ...context, operationId: `${operationId}:${index}` },
       instagramAccountId: account.instagramId,
@@ -290,6 +299,39 @@ async function sendBubbles({
     });
     sent.push(text);
   }
+  return { stoppedForOwner: false };
+}
+
+/**
+ * A check for sendBubbles: whether a message typed by hand from the account
+ * (the app, Meta Business Suite) has appeared since `known`, the thread the
+ * reply was decided on. The setter's own sends carry sentVia, and so do
+ * campaigns. If Zernio cannot be read, the reply goes out as before.
+ */
+function ownerWroteSince({
+  context,
+  conversationId,
+  known,
+  record,
+  sent,
+}: {
+  context: ZernioContext;
+  conversationId: string;
+  known: ThreadMessage[];
+  record: SetterConversationRow;
+  sent: string[];
+}): () => Promise<boolean> {
+  const seen = new Set(known.map((m) => m.id));
+  return async () => {
+    try {
+      const latest = await fetchThread({ context, conversationId, limit: 10 });
+      const own = { sentMessageIds: record.sentMessageIds, sentTexts: [...record.sentTexts, ...sent] };
+      return latest.some((m) => !seen.has(m.id) && isOwnerTyped(m, own) && !isAutomatedTemplate(m));
+    } catch (error) {
+      console.error("[setter] could not check the thread before a bubble:", error instanceof Error ? error.message : error);
+      return false;
+    }
+  };
 }
 
 /** A real programme name the prompt gave, not "undecided". */
@@ -464,8 +506,19 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   }
 
   const sent: string[] = [];
+  let stoppedForOwner = false;
   try {
-    await sendBubbles({ config, context, account, record, participantId: data.participantId, bubbles: reply.mensajes, operationId: `setter:${job.id}`, sent });
+    ({ stoppedForOwner } = await sendBubbles({
+      config,
+      context,
+      account,
+      record,
+      participantId: data.participantId,
+      bubbles: reply.mensajes,
+      operationId: `setter:${job.id}`,
+      sent,
+      ownerWrote: ownerWroteSince({ context, conversationId: data.zernioConversationId, known: fullThread, record, sent }),
+    }));
   } catch (error) {
     if (error instanceof ZernioApiError && error.code >= 400 && error.code < 500) {
       await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "ERROR", detail: { stage: "send", status: error.code } });
@@ -475,6 +528,31 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       return;
     }
     throw error;
+  }
+
+  if (stoppedForOwner) {
+    // The owner stepped in while the setter was writing: the conversation is theirs from now on.
+    await prisma.setterConversation.update({ where: { id: record.id }, data: { status: "OWNER_TOOK_OVER", statusReason: "owner_typed" } });
+    await cancelReminder(record.id);
+    await moveStage({ record, to: "HANDED_OFF", reason: "la cuenta escribió a mano" });
+    await logEvent({
+      conversationId: record.id,
+      instagramAccountId: account.instagramId,
+      participantId: data.participantId,
+      kind: "TAKEOVER",
+      detail: { during: "reply", sentBubbles: sent.length, bubbles: reply.mensajes.length },
+    });
+    // The campaign's link may not have reached her yet: the owner, who has the conversation now, sends it.
+    const unsent = missingResource(config, record, [...threadTexts, ...sent]);
+    if (unsent) {
+      const who = record.participantUsername ?? data.participantUsername;
+      await sendAlert({
+        config,
+        target: "owner",
+        text: `Setter: has escrito tú a ${who ? `@${who}` : "esta persona"} y me aparto de la conversación. ${resourceNotice(unsent)} ${dmLink(who)}`,
+      });
+    }
+    return;
   }
 
   const program = decidedProgram(reply);
