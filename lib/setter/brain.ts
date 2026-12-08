@@ -170,13 +170,31 @@ export function renderTranscript({
   return `${name}Conversación hasta ahora, de la más antigua a la más reciente:\n\n${lines.join("\n\n")}\n\nEscribe tu siguiente respuesta.`;
 }
 
+/**
+ * Prompts write example replies with " / " between bubbles, and the model
+ * sometimes copies that separator inside one bubble. Never send it: split it
+ * into bubbles while there is room, and past the bubble cap use a line break.
+ * A slash without spaces around it (a link, "y/o") stays.
+ */
+export function splitSlashBubbles(bubbles: string[]): string[] {
+  const out: string[] = [];
+  bubbles.forEach((bubble, index) => {
+    const parts = bubble.split(/\s+\/\s+/).map((p) => p.trim()).filter(Boolean);
+    const room = Math.max(1, MAX_BUBBLES - out.length - (bubbles.length - index - 1));
+    if (parts.length <= room) out.push(...parts);
+    else out.push(...parts.slice(0, room - 1), parts.slice(room - 1).join("\n"));
+  });
+  return out;
+}
+
 /** Trim and cap the model's bubbles; drop empties. */
 export function cleanReply(reply: SetterReply): SetterReply {
-  const mensajes = reply.mensajes
-    .map((m) => m.trim())
-    .filter(Boolean)
-    .slice(0, MAX_BUBBLES)
-    .map((m) => m.slice(0, MAX_BUBBLE_CHARS));
+  const mensajes = splitSlashBubbles(
+    reply.mensajes
+      .map((m) => m.trim())
+      .filter(Boolean)
+      .slice(0, MAX_BUBBLES),
+  ).map((m) => m.slice(0, MAX_BUBBLE_CHARS));
   if (!mensajes.length && (reply.accion === "seguir" || reply.accion === "cerrar" || reply.accion === "pedir_hueco")) {
     throw new SetterBrainError(`empty reply with action ${reply.accion}`);
   }

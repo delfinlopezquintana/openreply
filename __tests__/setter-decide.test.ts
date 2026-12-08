@@ -9,7 +9,7 @@ import {
   type SetterState,
 } from "@/lib/setter/decide";
 import { normalizeThread, type ThreadMessage } from "@/lib/setter/thread";
-import { cleanReply, renderTranscript } from "@/lib/setter/brain";
+import { cleanReply, renderTranscript, splitSlashBubbles } from "@/lib/setter/brain";
 
 const PHRASE = "gracias por seguirme";
 const TEMPLATE = "hola! ¿qué tal? 🙂\n\ngracias por seguirme… ¿qué te trajo por aquí?";
@@ -186,6 +186,17 @@ describe("setter thread and reply shaping", () => {
     expect(() => cleanReply({ mensajes: [" "], accion: "seguir", motivo: "m", fase: "f", ...extra })).toThrow();
     expect(() => cleanReply({ mensajes: [], accion: "pedir_hueco", motivo: "m", fase: "f", ...extra })).toThrow();
     expect(cleanReply({ mensajes: [], accion: "no_contestar", motivo: "spam", fase: "f", ...extra }).mensajes).toEqual([]);
+  });
+
+  it("never sends the « / » bubble separator: splits it while there is room, then uses a line break", () => {
+    expect(splitSlashBubbles(["Te entiendo", "Gracias 🥰 / Y cómo te gustaría sentirte?"])).toEqual([
+      "Te entiendo",
+      "Gracias 🥰",
+      "Y cómo te gustaría sentirte?",
+    ]);
+    expect(splitSlashBubbles(["a / b", "c", "d / e"])).toEqual(["a\nb", "c", "d\ne"]);
+    expect(splitSlashBubbles(["a / b / c / d"])).toEqual(["a", "b", "c\nd"]);
+    expect(splitSlashBubbles(["Mi web: https://alinehada.com/ y/o el link"])).toEqual(["Mi web: https://alinehada.com/ y/o el link"]);
   });
 });
 
