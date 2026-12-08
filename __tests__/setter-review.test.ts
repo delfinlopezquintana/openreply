@@ -86,8 +86,8 @@ describe("reviewing a dry-run draft", () => {
     expect(h.eventUpdate).not.toHaveBeenCalled();
   });
 
-  it("splits bubbles on blank lines, three at most", () => {
-    expect(bubblesFromText("uno\r\n\r\ndos\n \ntres\n\ncuatro")).toEqual(["uno", "dos", "tres"]);
+  it("splits bubbles on blank lines, four at most (three plus the campaign's link)", () => {
+    expect(bubblesFromText("uno\r\n\r\ndos\n \ntres\n\ncuatro\n\ncinco")).toEqual(["uno", "dos", "tres", "cuatro"]);
   });
 });
 

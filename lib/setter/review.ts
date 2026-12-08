@@ -126,14 +126,20 @@ export async function loadSetterPage(token: string): Promise<SetterPageView | nu
   };
 }
 
-/** Bubbles typed in a textarea: one per paragraph (blank line between them), at most three. */
+/**
+ * Most bubbles in a corrected draft: the model's three, plus the campaign's
+ * link the worker adds when the model forgot it (SETTER_RESOURCES).
+ */
+const MAX_CORRECTED_BUBBLES = 4;
+
+/** Bubbles typed in a textarea: one per paragraph (blank line between them), at most four. */
 export function bubblesFromText(text: string): string[] {
   return text
     .replace(/\r\n/g, "\n")
     .split(/\n\s*\n/)
     .map((b) => b.trim())
     .filter(Boolean)
-    .slice(0, 3)
+    .slice(0, MAX_CORRECTED_BUBBLES)
     .map((b) => b.slice(0, 900));
 }
 

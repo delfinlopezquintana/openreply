@@ -147,6 +147,45 @@ describe("setter config per account", () => {
     expect(getSetterConfig("otra").anthropicApiKey).toBeUndefined();
   });
 
+  it("takes new conversations only when the account says so, never by inheritance", () => {
+    expect(getSetterConfig("cuenta_a").takeNewConversations).toBe(false);
+    process.env.SETTER_TAKE_NEW_CONVERSATIONS = "true";
+    expect(getSetterConfig("cuenta_a").takeNewConversations).toBe(true);
+    // An account with its own block does not inherit the general value.
+    process.env.SETTER_PROMPT__CUENTA_B = "prompt de B";
+    expect(getSetterConfig("cuenta.b").takeNewConversations).toBe(false);
+    process.env.SETTER_TAKE_NEW_CONVERSATIONS__CUENTA_B = "true";
+    expect(getSetterConfig("cuenta.b").takeNewConversations).toBe(true);
+    process.env.SETTER_TAKE_NEW_CONVERSATIONS__CUENTA_B = "false";
+    expect(getSetterConfig("cuenta.b").takeNewConversations).toBe(false);
+    // The general account is untouched by another account's block.
+    expect(getSetterConfig("cuenta_a").takeNewConversations).toBe(true);
+  });
+
+  it("an account's take-new-conversations variable alone gives it its own block", () => {
+    process.env.SETTER_TAKE_NEW_CONVERSATIONS__CUENTA_B = "true";
+    expect(hasAccountSettings("cuenta.b")).toBe(true);
+    const b = getSetterConfig("cuenta.b");
+    expect(b).toMatchObject({ account: "cuenta.b", takeNewConversations: true, prompt: "", templatePhrase: "" });
+    expect(setterActiveFor("cuenta.b")).toBe(false);
+  });
+
+  it("reads each campaign's promised link, each account its own", () => {
+    expect(getSetterConfig("cuenta_a").resources).toEqual({});
+    process.env.SETTER_RESOURCES = "auto_a=https://guia.example/a";
+    expect(getSetterConfig("cuenta_a").resources).toEqual({ auto_a: "https://guia.example/a" });
+    process.env.SETTER_RESOURCES__CUENTA_B =
+      "cmwxiddh4000008jm4ckda4cd=https://openreply.example/r/-o7G0Bx-Ww\\nauto-2=http://guia.example/b\n basura sin=enlace =https://sin-id.example auto-2=https://repetido.example";
+    expect(getSetterConfig("cuenta.b").resources).toEqual({
+      cmwxiddh4000008jm4ckda4cd: "https://openreply.example/r/-o7G0Bx-Ww",
+      "auto-2": "http://guia.example/b",
+    });
+    // Never inherited by an account with its own block.
+    process.env.SETTER_PROMPT__OTRA = "prompt de otra";
+    expect(getSetterConfig("otra").resources).toEqual({});
+    delete process.env.SETTER_PROMPT__OTRA;
+  });
+
   it("ignores empty per-account variables when deciding whether an account has its own block", () => {
     process.env.SETTER_TEMPLATE_PHRASE__CUENTA_B = "   ";
     expect(hasAccountSettings("cuenta.b")).toBe(false);

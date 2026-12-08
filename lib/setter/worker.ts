@@ -15,6 +15,7 @@ import { fetchThread, type ThreadMessage } from "./thread";
 import {
   decide,
   insideMessagingWindow,
+  isOwnerTyped,
   isSetterMessage,
   lastIncomingAt,
   reminderAt,
@@ -82,9 +83,34 @@ async function loadAccount(accountConnectionId: string) {
   return { ...found, context };
 }
 
-/** Keywords of the campaign that handed the conversation over, for the model's context. */
-async function loadHandover(record: SetterConversationRow | null): Promise<SetterHandover | undefined> {
-  if (!record?.sourceAutomationId) return undefined;
+/**
+ * Whether the person started this conversation on their own (a DM or a story
+ * reply). The row has no field for it, so it is derived: no campaign handed it
+ * over, the account takes new conversations, and nothing typed by hand from the
+ * account comes before the setter took it (the template path always has the
+ * hand-typed template there; a new conversation is only taken without one).
+ */
+function startedByContact(record: SetterConversationRow, config: SetterConfig, thread: ThreadMessage[]): boolean {
+  if (record.sourceAutomationId || !config.takeNewConversations) return false;
+  const takenAt = record.createdAt.getTime();
+  return !thread.some((m) => m.createdAt.getTime() <= takenAt && isOwnerTyped(m, record));
+}
+
+/**
+ * How the conversation reached the setter, for the model's context: the
+ * keywords of the campaign that handed it over, or that the person started it.
+ * Undefined for the template (the model's default reading).
+ */
+async function loadHandover(
+  record: SetterConversationRow | null,
+  config: SetterConfig,
+  thread: ThreadMessage[],
+  startedNow = false
+): Promise<SetterHandover | undefined> {
+  if (!record) return undefined;
+  if (!record.sourceAutomationId) {
+    return startedNow || startedByContact(record, config, thread) ? { keywords: [], state: record, source: "contact" } : undefined;
+  }
   try {
     const automation = await prisma.automation.findUnique({
       where: { id: record.sourceAutomationId },
@@ -153,16 +179,44 @@ function handoffText(username: string | undefined | null, reason: string, dryRun
   return `${dryRun ? "[PRUEBA] " : ""}Setter: ${who} necesita que le atiendas tú. Motivo: ${reason}. ${dmLink(username)}`;
 }
 
+/** What the owner reads when the campaign's link has not gone out and the conversation is theirs now. */
+function resourceNotice(url: string) {
+  return `Ojo: todavía no le ha llegado el enlace que prometía la campaña. Mándaselo tú: ${url}`;
+}
+
+/** Actions that keep the conversation with the setter: the promised link goes out with their bubbles. */
+const RESOURCE_ACTIONS: SetterReply["accion"][] = ["seguir", "pedir_hueco", "cerrar"];
+
+/**
+ * The link the campaign that handed the conversation over promised
+ * (SETTER_RESOURCES), while none of `texts` (the thread so far) carries it.
+ * The model may forget it; the person must always get it, and only once.
+ */
+function missingResource(config: SetterConfig, record: SetterConversationRow, texts: string[]): string | null {
+  const automationId = record.sourceAutomationId;
+  if (!automationId || !Object.hasOwn(config.resources, automationId)) return null;
+  const url = config.resources[automationId];
+  return texts.some((text) => text.includes(url)) ? null : url;
+}
+
+/** The reply with the link as its own bubble right after the first (the only case with four bubbles). */
+function withResource(reply: SetterReply, url: string): SetterReply {
+  return { ...reply, mensajes: [...reply.mensajes.slice(0, 1), url, ...reply.mensajes.slice(1)] };
+}
+
 async function handOff({
   config,
   record,
   job,
   reason,
+  resource,
 }: {
   config: SetterConfig;
   record: SetterConversationRow;
   job: { instagramAccountId: string; participantId: string; participantUsername?: string };
   reason: string;
+  /** The campaign's link when it has not gone out: the owner is told to send it. */
+  resource?: string | null;
 }) {
   if (!config.dryRun) {
     await prisma.setterConversation.update({
@@ -172,11 +226,18 @@ async function handOff({
     await cancelReminder(record.id);
   }
   await moveStage({ record, to: "HANDED_OFF", reason, dryRun: config.dryRun });
-  await logEvent({ conversationId: record.id, instagramAccountId: job.instagramAccountId, participantId: job.participantId, kind: "HANDOFF", detail: { reason, dryRun: config.dryRun } });
+  await logEvent({
+    conversationId: record.id,
+    instagramAccountId: job.instagramAccountId,
+    participantId: job.participantId,
+    kind: "HANDOFF",
+    detail: { reason, dryRun: config.dryRun, ...(resource ? { resourcePending: resource } : {}) },
+  });
+  const text = handoffText(record.participantUsername ?? job.participantUsername, reason, config.dryRun);
   await sendAlert({
     config,
     target: config.dryRun ? "reviewer" : "owner",
-    text: handoffText(record.participantUsername ?? job.participantUsername, reason, config.dryRun),
+    text: resource ? `${text}\n${resourceNotice(resource)}` : text,
   });
 }
 
@@ -189,6 +250,7 @@ async function sendBubbles({
   participantId,
   bubbles,
   operationId,
+  sent = [],
 }: {
   config: SetterConfig;
   context: ZernioContext;
@@ -197,6 +259,8 @@ async function sendBubbles({
   participantId: string;
   bubbles: string[];
   operationId: string;
+  /** Filled with each bubble once it went out, so a caller knows how far it got if a send fails. */
+  sent?: string[];
 }) {
   for (const [index, text] of bubbles.entries()) {
     // Wait as long as typing this bubble would take, so two long texts never land together.
@@ -223,6 +287,7 @@ async function sendBubbles({
         ...(messageId ? { sentMessageIds: { push: messageId } } : {}),
       },
     });
+    sent.push(text);
   }
 }
 
@@ -283,16 +348,24 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   let record = await prisma.setterConversation.findUnique({
     where: { instagramAccountId_participantId: { instagramAccountId: account.id, participantId: data.participantId } },
   });
-  // Without a template phrase the setter only answers conversations a campaign
-  // handed over: nothing to look up in Zernio for anyone else.
-  if (!record && !config.templatePhrase) return;
+  // Without a template phrase, and without taking new conversations, the setter
+  // only answers conversations a campaign handed over: nothing to look up in
+  // Zernio for anyone else.
+  if (!record && !config.templatePhrase && !config.takeNewConversations) return;
 
   const context = (await createInstagramContext(account)) as ZernioContext;
   const fullThread = await fetchThread({ context, conversationId: data.zernioConversationId });
   // In dry run a campaign's fixed follow-up still goes out; draft as if it hadn't.
   const thread = config.dryRun && record?.sourceAutomationId ? withoutTrailingAutomated(fullThread) : fullThread;
   const now = new Date();
-  const decision = decide({ state: record, thread, templatePhrase: config.templatePhrase, now, debounceMs: config.debounceMs });
+  const decision = decide({
+    state: record,
+    thread,
+    templatePhrase: config.templatePhrase,
+    takeNewConversations: config.takeNewConversations,
+    now,
+    debounceMs: config.debounceMs,
+  });
 
   if (decision.action === "ignore" || decision.action === "wait") {
     if (record) await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "SKIP", detail: { reason: decision.reason } });
@@ -311,7 +384,10 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   const incomingAt = lastIncomingAt(thread);
   if (!insideMessagingWindow(incomingAt, now)) return;
 
+  const startedNow = decision.action === "reply" && decision.origin === "contact";
   if (!record) {
+    // The same row for the template and for a conversation the person started:
+    // no campaign. The model is told which one it is (see loadHandover).
     record = await prisma.setterConversation.upsert({
       where: { instagramAccountId_participantId: { instagramAccountId: account.id, participantId: data.participantId } },
       create: {
@@ -322,7 +398,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       },
       update: {},
     });
-    await recordOpened({ record, reason: "plantilla" });
+    await recordOpened({ record, reason: startedNow ? "la empezó la persona" : "plantilla" });
   }
   await cancelReminder(record.id);
   await prisma.setterConversation.update({
@@ -334,8 +410,14 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
     },
   });
 
+  // What the model reads: in dry run, with its earlier drafts as if they had gone out.
+  const modelThread = config.dryRun ? await withEarlierDrafts(thread, record) : thread;
+  // The link the campaign promised, while it has not gone out (SETTER_RESOURCES).
+  const threadTexts = modelThread.map((m) => m.text);
+  let resource = missingResource(config, record, threadTexts);
+
   if (decision.action === "handoff") {
-    await handOff({ config, record, job: data, reason: "ha mandado un audio o una foto" });
+    await handOff({ config, record, job: data, reason: "ha mandado un audio o una foto", resource });
     return;
   }
 
@@ -344,38 +426,51 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   try {
     reply = await generateReply({
       config,
-      thread: config.dryRun ? await withEarlierDrafts(thread, record) : thread,
+      thread: modelThread,
       now,
       participantName: username,
-      handover: await loadHandover(record),
+      handover: await loadHandover(record, config, thread, startedNow),
       lessons: await loadLessons(account.id),
       slots: slotLookupFor(config),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "ERROR", detail: { stage: "generate", message } });
-    await handOff({ config, record, job: data, reason: "no he sabido qué contestar" });
+    await handOff({ config, record, job: data, reason: "no he sabido qué contestar", resource });
     return;
+  }
+
+  // The model may forget the promised link: it goes as its own bubble right
+  // after the first one, unless the conversation passes to the owner, who is
+  // told to send it.
+  resource = missingResource(config, record, [...threadTexts, ...reply.mensajes]);
+  const resourceAdded = Boolean(resource && RESOURCE_ACTIONS.includes(reply.accion) && reply.mensajes.length);
+  if (resource && resourceAdded) {
+    reply = withResource(reply, resource);
+    resource = null;
   }
 
   const linkSent = reply.mensajes.some((m) => config.links.some((link) => m.includes(link.url)));
 
   if (config.dryRun) {
-    await reviewDraft({ config, account, record, data, reply, thread, linkSent, username });
+    await reviewDraft({ config, account, record, data, reply, thread, linkSent, username, resource, resourceAdded });
     return;
   }
 
   if (reply.accion === "no_contestar") {
-    await handOff({ config, record, job: data, reason: reply.motivo });
+    await handOff({ config, record, job: data, reason: reply.motivo, resource });
     return;
   }
 
+  const sent: string[] = [];
   try {
-    await sendBubbles({ config, context, account, record, participantId: data.participantId, bubbles: reply.mensajes, operationId: `setter:${job.id}` });
+    await sendBubbles({ config, context, account, record, participantId: data.participantId, bubbles: reply.mensajes, operationId: `setter:${job.id}`, sent });
   } catch (error) {
     if (error instanceof ZernioApiError && error.code >= 400 && error.code < 500) {
       await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "ERROR", detail: { stage: "send", status: error.code } });
-      await handOff({ config, record, job: data, reason: `Instagram no me deja escribir (error ${error.code})` });
+      // The link was in this reply but Instagram stopped the send before it went out.
+      const unsent = missingResource(config, record, [...threadTexts, ...sent]);
+      await handOff({ config, record, job: data, reason: `Instagram no me deja escribir (error ${error.code})`, resource: unsent });
       return;
     }
     throw error;
@@ -393,7 +488,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       ...(reply.accion === "cerrar" ? { status: "CLOSED", statusReason: reply.motivo } : {}),
     },
   });
-  await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "REPLY_SENT", detail: { ...reply } });
+  await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "REPLY_SENT", detail: { ...reply, ...(resourceAdded ? { resourceAdded: true } : {}) } });
   const slotAlreadyRequested = record.stage === "SLOT_REQUESTED";
   for (const move of stagesFor(reply, linkSent)) await moveStage({ record, ...move });
 
@@ -422,7 +517,7 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
   }
 
   if (reply.accion === "pasar_a_humano") {
-    await handOff({ config, record, job: data, reason: reply.motivo });
+    await handOff({ config, record, job: data, reason: reply.motivo, resource });
     return;
   }
 
@@ -455,6 +550,8 @@ async function reviewDraft({
   thread,
   linkSent,
   username,
+  resource,
+  resourceAdded,
 }: {
   config: SetterConfig;
   account: { id: string; instagramId: string };
@@ -464,13 +561,17 @@ async function reviewDraft({
   thread: ThreadMessage[];
   linkSent: boolean;
   username?: string;
+  /** The campaign's link when it would not go out with this reply (the owner would be told). */
+  resource: string | null;
+  /** Whether the campaign's link was added to the model's bubbles. */
+  resourceAdded: boolean;
 }) {
   const eventId = await logEvent({
     conversationId: record.id,
     instagramAccountId: account.instagramId,
     participantId: data.participantId,
     kind: "DRAFT",
-    detail: { ...reply, contexto: recentIncoming(thread) },
+    detail: { ...reply, contexto: recentIncoming(thread), ...(resourceAdded ? { resourceAdded: true } : {}) },
   });
   for (const move of stagesFor(reply, linkSent)) await moveStage({ record, ...move, dryRun: true });
   if (reply.accion === "pasar_a_humano" || reply.accion === "no_contestar") {
@@ -485,6 +586,8 @@ async function reviewDraft({
   if (reply.accion === "pedir_hueco") wouldSend.push(`A ${owner} le llegaría la petición de llamada:`, ...slotLines(reply, username));
   if (reply.avisar?.trim()) wouldSend.push(`A ${owner} le llegaría este aviso: ${reply.avisar.trim()}`);
   if (reply.accion === "pasar_a_humano" || reply.accion === "no_contestar") wouldSend.push(`Pasaría la conversación a ${owner}: ${reply.motivo}`);
+  if (resource) wouldSend.push(`Y le avisaría: ${resourceNotice(resource)}`);
+  if (resourceAdded) wouldSend.push("El enlace de la campaña lo ha añadido el sistema: el setter no lo había puesto.");
 
   const review = eventId ? setterLink(config.publicUrl, "review", eventId) : null;
   const lessons = setterLink(config.publicUrl, "lessons", account.id);
@@ -527,6 +630,11 @@ export async function processSetterReminder(job: Job<SetterReminderJob>): Promis
  * Whether the setter owns this person's conversation, so keyword campaigns
  * stay out of it. True when there is a setter record, or when the owner's
  * last message is the template (the setter is about to take it on).
+ *
+ * A new conversation the setter could take (takeNewConversations) is not
+ * owned yet: a keyword it carries (a story reply "PROTOCOLO") still gets its
+ * campaign first, and the setter takes the conversation from the person's next
+ * message, once there is a record. So decide runs here without that mode.
  */
 export async function setterOwnsConversation({
   accountConnectionId,

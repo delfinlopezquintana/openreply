@@ -1,9 +1,10 @@
 # Setter de DMs (IA)
 
-Una IA (Claude) sigue por DM las conversaciones que se le pasan y la deja a un humano cuando hace falta. Se le pasan de dos formas:
+Una IA (Claude) sigue por DM las conversaciones que se le pasan y la deja a un humano cuando hace falta. Se le pasan de tres formas:
 
 - **A mano:** quien lleva la cuenta abre la conversación con un mensaje fijo, por ejemplo a cada nuevo seguidor. Cuando la otra persona contesta, sigue la IA.
 - **Desde una campaña:** una campaña con «Esperar respuesta» y «Pasar al setter cuando conteste» manda su pregunta de apertura, y cuando la persona contesta, sigue la IA en lugar del segundo mensaje fijo.
+- **Conversaciones nuevas (opcional, por cuenta):** con `SETTER_TAKE_NEW_CONVERSATIONS`, la IA también coge las que empieza una persona por su cuenta: un DM pidiendo información o una respuesta a una historia.
 
 El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla, los enlaces, los nombres y los textos de los recordatorios van en variables de entorno, y cada cuenta puede tener las suyas.
 
@@ -11,13 +12,14 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
 
 1. Llega un DM por el webhook de Zernio (`app/api/zernio/webhook/...`). Si la cuenta está en la lista del setter, `lib/setter/enqueue.ts` pone en cola un trabajo `setter-reply` que espera 60 s. Cada mensaje nuevo de la misma persona reinicia esa espera, así que a varias burbujas seguidas se contesta una sola vez.
 2. El worker (`lib/setter/worker.ts`) carga la configuración de la cuenta, lee la conversación en Zernio y decide qué hacer (`lib/setter/decide.ts`):
-   - Si la conversación todavía no es del setter, solo la coge cuando el último mensaje escrito a mano en la cuenta contiene la frase de la plantilla. Sin frase, nunca coge una a mano, y ni siquiera lee Zernio.
+   - Si la conversación todavía no es del setter, solo la coge cuando el último mensaje escrito a mano en la cuenta contiene la frase de la plantilla. Sin frase y sin `SETTER_TAKE_NEW_CONVERSATIONS`, nunca coge una a mano, y ni siquiera lee Zernio.
    - También la coge si, después de la plantilla y sin respuesta de la persona, la cuenta mandó a mano hasta 2 recordatorios («Hola, todo bien?»). Las burbujas enviadas con menos de 30 min de diferencia cuentan como un solo envío. Si la persona ya había contestado y la cuenta siguió a mano, no la coge.
+   - Con `SETTER_TAKE_NEW_CONVERSATIONS=true`, también coge una conversación que empezó la persona, si se cumple todo esto (ver «Conversaciones nuevas»): el último mensaje es suyo, nadie ha escrito a mano desde la cuenta en esa conversación y lo que ha escrito desde el último mensaje de la cuenta lleva palabras. Los mensajes automáticos de una campaña no cuentan como escritos a mano.
    - Si alguien escribe a mano desde la cuenta después de que el setter la coja, el setter se aparta para siempre (`OWNER_TOOK_OVER`).
-   - Si la persona solo manda un audio o una foto, la conversación pasa a un humano.
+   - Si la persona solo manda un audio o una foto en una conversación que ya lleva el setter, la conversación pasa a un humano. En una conversación nueva, un audio, una foto o solo emojis no se contestan: se deja como está.
    - Nunca contesta pasadas 23,5 h desde el último mensaje de la persona.
 3. Claude (`lib/setter/brain.ts`) responde con el prompt de la cuenta, su base de conocimiento y lo aprendido de las correcciones. Si la cuenta tiene agenda de Calendly, antes puede consultar los huecos libres. Devuelve JSON:
-   - de 1 a 3 burbujas, que se envían de una en una: antes de cada una, a partir de la segunda, el worker espera lo que tardaría una persona en escribirla (`lib/setter/typing.ts`);
+   - de 1 a 3 burbujas (4 si el worker añade el enlace que promete la campaña), que se envían de una en una: antes de cada una, a partir de la segunda, el worker espera lo que tardaría una persona en escribirla (`lib/setter/typing.ts`);
    - una acción: `seguir`, `pedir_hueco`, `pasar_a_humano`, `no_contestar` o `cerrar`;
    - `programa`: el que encaja, con el nombre corto del prompt, `no_encaja` o `sin_decidir`;
    - `hueco`: disponibilidad, zona horaria y correo, solo con `pedir_hueco`;
@@ -27,7 +29,7 @@ El repo no contiene nada de ninguna cuenta. El prompt, la frase de la plantilla,
 5. Con `avisar`, la cuenta recibe un aviso (una sola vez por texto) y el setter sigue.
 6. Con `seguir` se programa un único recordatorio (`setter-reminder`), entre 20 y 22 h después del último mensaje de la persona. Se cancela si contesta antes. El texto depende de si ya se le mandó alguno de los enlaces de la cuenta (`SETTER_CALENDAR_URL` o `SETTER_LINKS`). Tras `pedir_hueco` no hay recordatorio: la siguiente respuesta la da la cuenta.
 7. La conversación queda en `HANDED_OFF` con `pasar_a_humano`, con `no_contestar`, si Claude falla o si Instagram no deja escribir. En todos esos casos llega un aviso (correo, Telegram o WhatsApp) con el usuario, el motivo y un enlace `ig.me`. Los avisos no incluyen lo que escribió la persona, salvo los datos para agendar la llamada.
-8. Mientras el setter lleva una conversación, las campañas por palabra clave no responden en ella (`setterOwnsConversation`, en `processMessage`). En modo prueba sí responden, porque el setter no envía nada.
+8. Mientras el setter lleva una conversación, las campañas por palabra clave no responden en ella (`setterOwnsConversation`, en `processMessage`). En modo prueba sí responden, porque el setter no envía nada. Una conversación nueva que el setter todavía no ha cogido no es suya: la campaña de la palabra responde primero (ver «Conversaciones nuevas»).
 
 El estado de cada conversación se guarda en `SetterConversation`, con su etapa y su programa. Los borradores, las respuestas, las llamadas pedidas, los avisos, los pases a un humano y los errores, en `SetterEvent`. Los cambios de etapa, en `SetterStageChange`. Lo aprendido de las correcciones, en `SetterLesson`.
 
@@ -37,7 +39,7 @@ Cada conversación está en una etapa (`SetterConversation.stage`) y cada cambio
 
 | Etapa | Cuándo |
 |---|---|
-| `OPEN` (abierta) | La abre una campaña o la plantilla. Si una campaña reabre una cerrada, vuelve aquí |
+| `OPEN` (abierta) | La abre una campaña, la plantilla o la persona (conversación nueva). Si una campaña reabre una cerrada, vuelve aquí |
 | `LINK_SENT` (enlace enviado) | El setter manda uno de los enlaces de la cuenta |
 | `SLOT_REQUESTED` (hueco pedido) | `pedir_hueco`: la persona ha dado su disponibilidad |
 | `CALL_BOOKED` (llamada confirmada) | La cuenta lo marca desde el enlace del aviso, o la persona dice que ya ha reservado |
@@ -106,6 +108,43 @@ En el formulario de la campaña: «Opening DM» → «Wait for their reply…» 
 
 La frase de la plantilla no hace falta para este modo.
 
+### El enlace que promete la campaña
+
+Si la campaña promete algo (una guía, por ejemplo), la persona tiene que recibirlo siempre, aunque a Claude se le olvide. Para eso, `SETTER_RESOURCES` lleva el enlace de cada campaña: `<id de la campaña>=<enlace>`, separados por espacios o saltos de línea. El id es `Automation.id`. Las entradas mal escritas se ignoran.
+
+- Antes de enviar la respuesta (o de preparar el borrador, en modo prueba), el worker mira si el enlace ya está en la conversación, en los mensajes anteriores del setter (o sus borradores, en modo prueba) o en las burbujas nuevas.
+- Si no está y la acción es `seguir`, `pedir_hueco` o `cerrar`, lo añade como burbuja propia justo después de la primera. Es el único caso con 4 burbujas.
+- Con `pasar_a_humano` o `no_contestar` no lo envía: el aviso a la cuenta dice que aún no le ha llegado y lleva el enlace, para que lo mande ella. Lo mismo si la conversación pasa a un humano por un audio, porque Claude falla o porque Instagram no deja escribir.
+- Solo una vez: cuando el enlace ya está en la conversación, no se vuelve a añadir.
+- En el evento queda `resourceAdded` (o `resourcePending` en el pase a un humano). En el borrador, el revisor ve que lo añadió el sistema.
+
+## Conversaciones nuevas
+
+Con `SETTER_TAKE_NEW_CONVERSATIONS=true` (o `SETTER_TAKE_NEW_CONVERSATIONS__<CUENTA>=true`), el setter también coge las conversaciones que empieza una persona por su cuenta: un DM pidiendo información o una respuesta a una historia, con una palabra o una pregunta. Por defecto está apagado.
+
+La coge cuando le toca contestar (60 s después de su último mensaje) y se cumple todo esto:
+
+- No hay `SetterConversation` para esa persona.
+- El último mensaje es suyo.
+- Nadie ha escrito a mano desde la cuenta en esa conversación. Los mensajes automáticos de una campaña (la guía de una palabra clave, por ejemplo) sí pueden estar. Una conversación sin ningún mensaje de la cuenta, también.
+- Lo que ha escrito desde el último mensaje de la cuenta lleva palabras: al menos una letra o un número. Solo emojis, signos, un audio o una foto no bastan, y la conversación se deja como está (no pasa a un humano).
+
+Cuando no la coge, `decide` da uno de estos motivos: `no_template` (modo apagado), `owner_typed_before` (alguien escribió a mano) o `no_text` (sin palabras). Como aún no hay conversación del setter, no quedan en `SetterEvent`.
+
+Cuando la coge, se crea la `SetterConversation` igual que con la plantilla, sin `sourceAutomationId`, y su etapa `OPEN` queda con el motivo «la empezó la persona». No hay campo nuevo en la base de datos: que la empezó la persona se deduce de la conversación. No viene de una campaña, la cuenta tiene el modo encendido y no hay nada escrito a mano antes de que la cogiera el setter. Con la plantilla siempre lo hay.
+
+A Claude se le dice que la conversación la empezó la persona, con un DM o respondiendo a una historia, y que nadie le escribió primero. Los mensajes automáticos de una campaña salen marcados «(automático)», para que no crea que los escribió él. Zernio no dice si un mensaje es una respuesta a una historia (ni el webhook ni el historial lo traen), así que a Claude se le avisa de que, si el primer mensaje parece responder a algo que no ve, seguramente es una historia.
+
+Con las campañas por palabra clave:
+
+1. Alguien responde «PROTOCOLO» a una historia. La conversación aún no es del setter, así que la campaña responde y le manda la guía.
+2. A los 60 s el setter mira la conversación: el último mensaje es de la campaña, así que no hace nada.
+3. Si la persona vuelve a escribir, el setter la coge: en la conversación solo hay mensajes automáticos.
+
+Desde que existe la `SetterConversation`, las campañas por palabra clave dejan de responder en ella, como en los otros modos.
+
+Lo demás no cambia: la plantilla, las campañas, la ventana de 23,5 h, la espera de 60 s, `OWNER_TOOK_OVER` si alguien escribe a mano y el modo prueba.
+
 ## Variables de entorno
 
 Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER_ACCOUNT_USERNAMES`: el webhook pone el trabajo en cola y el worker comprueba el resto. Sin prompt, el setter no actúa en esa cuenta.
@@ -117,9 +156,11 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 | `SETTER_DRY_RUN` | `true` por defecto | Prepara los borradores y se los manda al revisor; no escribe a nadie |
 | `SETTER_PROMPT` | texto | Prompt del setter. Alternativa: `SETTER_PROMPT_PATH`, la ruta de un archivo |
 | `SETTER_TEMPLATE_PHRASE` | texto | Frase que identifica el mensaje escrito a mano (solo el modo a mano) |
+| `SETTER_TAKE_NEW_CONVERSATIONS` | `false` por defecto | Con `true`, coge también las conversaciones que empieza una persona por su cuenta (ver «Conversaciones nuevas») |
 | `SETTER_OWNER_NAME` / `SETTER_CONTACT_LABEL` | `la cuenta` / `Persona` | Nombres que aparecen en la transcripción |
 | `SETTER_CALENDAR_URL` | URL | Sustituye a `[ENLACE_AGENDA]` en el prompt |
 | `SETTER_LINKS` | `ENLACE_A=https://… ENLACE_B=https://…` | Más enlaces, separados por espacios o saltos de línea: `[ENLACE_A]` en el prompt pasa a ser su enlace. Sirve para tener una agenda por programa |
+| `SETTER_RESOURCES` | `<id de la campaña>=https://…` | El enlace que promete cada campaña, separados por espacios o saltos de línea. El setter se asegura de que llega una vez (ver «El enlace que promete la campaña») |
 | `SETTER_REMINDER_AFTER_LINK` / `SETTER_REMINDER_NO_REPLY` | texto | El recordatorio, según se haya mandado el enlace o no |
 | `ANTHROPIC_API_KEY` | (secreto) | Solo en el worker |
 | `ANTHROPIC_API_KEY__<CUENTA>` | (secreto) | Solo en el worker. Clave propia de una cuenta, para ver su gasto aparte en la consola de Anthropic (mejor en un workspace suyo, con su tope al mes). Sin ella, la cuenta usa `ANTHROPIC_API_KEY` |
@@ -142,7 +183,8 @@ Van en el worker. En la web (Vercel) solo hacen falta `SETTER_ENABLED` y `SETTER
 
 Con varias cuentas en la misma instalación, cada una lleva sus variables con `__` y su usuario en mayúsculas («.» y otros símbolos pasan a «_»). Por ejemplo, para `mi.cuenta`: `SETTER_PROMPT__MI_CUENTA`, `SETTER_CALENDAR_URL__MI_CUENTA`, `SETTER_DRY_RUN__MI_CUENTA`…
 
-- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, base de conocimiento, frase, nombres, enlaces, recordatorios, chats, correos o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
+- Una cuenta con alguna variable propia toma **solo de las suyas** el contenido: prompt, base de conocimiento, frase, conversaciones nuevas, nombres, enlaces, enlaces de campaña (`SETTER_RESOURCES`), recordatorios, chats, correos o teléfonos de aviso y modo prueba. Nunca hereda los de las variables generales, así que el prompt de una cuenta no puede acabar en otra.
+- `SETTER_TAKE_NEW_CONVERSATIONS__<CUENTA>` empieza por `SETTER_`: por sí sola ya le da a la cuenta variables propias. Si la cuenta usaba las generales, hay que pasarle también su prompt y lo demás.
 - Su modo prueba está encendido mientras no ponga `SETTER_DRY_RUN__<CUENTA>=false`, aunque el general esté apagado.
 - Modelo, esfuerzo, esperas, proveedor de avisos y token del bot salen de las suyas si las tiene y, si no, de las generales.
 - `SETTER_ENABLED` y `SETTER_ACCOUNT_USERNAMES` son siempre generales: la cuenta tiene que estar en la lista.
@@ -172,5 +214,5 @@ Para apagarlo, `SETTER_ENABLED=false` en el worker y en la web. Para apagarlo en
 ## Pendiente de comprobar en la primera prueba real
 
 - Que el id que devuelve Zernio al enviar coincide con el del historial. Si no coincide, el setter reconoce sus mensajes por el texto.
-- Que Zernio marca con `sentVia` los mensajes que manda una campaña. El modo prueba de campaña y la detección de lo escrito a mano cuentan con ello; la pregunta de apertura se reconoce además por el texto.
+- Que Zernio marca con `sentVia` los mensajes que manda una campaña. El modo prueba de campaña, la detección de lo escrito a mano y las conversaciones nuevas cuentan con ello; la pregunta de apertura se reconoce además por el texto. Si no los marca, una conversación nueva con la guía de una campaña parece escrita a mano y el setter no la coge.
 - Que Zernio puede escribir en conversaciones abiertas desde la app de Instagram. Si devuelve 409 `not_thread_owner`, hay que dar el control de las conversaciones a Zernio en Meta Business Suite.

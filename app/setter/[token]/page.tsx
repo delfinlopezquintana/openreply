@@ -109,7 +109,7 @@ function Review({ view, token }: { view: DraftView; token: string }) {
         <p className={label}>Corregir</p>
         <form action={correct} className="mt-4 space-y-5">
           <label className="block text-sm text-zinc-300">
-            Cómo debería haber contestado (deja una línea en blanco entre mensajes; como mucho tres)
+            Cómo debería haber contestado (deja una línea en blanco entre mensajes; como mucho tres, o cuatro con el enlace de la campaña)
             <textarea name="mensajes" rows={6} defaultValue={shown.join("\n\n")} className={field} required />
           </label>
           <fieldset className="space-y-2 text-sm text-zinc-300">

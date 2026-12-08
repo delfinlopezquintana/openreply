@@ -483,3 +483,221 @@ describe("calls, notices, stages and drafts", () => {
     expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "DRAFT", detail: expect.objectContaining({ contexto: ["perder grasa", "desde hace dos años"] }) }) });
   });
 });
+
+describe("an account that takes new conversations (SETTER_TAKE_NEW_CONVERSATIONS)", () => {
+  const account = { id: "acc1", provider: "ZERNIO", username: "cuenta_n", instagramId: "ig1", workspaceId: "w1", zernioAccountId: "za1", accessToken: "" };
+
+  beforeEach(() => {
+    Object.assign(process.env, {
+      SETTER_ACCOUNT_USERNAMES: "cuenta_n",
+      SETTER_PROMPT__CUENTA_N: "prompt de N",
+      SETTER_DRY_RUN__CUENTA_N: "false",
+      SETTER_TAKE_NEW_CONVERSATIONS__CUENTA_N: "true",
+    });
+    h.accountFind.mockResolvedValue(account);
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (key.endsWith("__CUENTA_N")) delete process.env[key];
+  });
+
+  it("reads Zernio even without a template phrase, takes a new DM with words and tells the model she started it", async () => {
+    h.fetchThread.mockResolvedValue([msg("incoming", "hola! quería información del programa", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["¡Hola! Claro, cuéntame qué te gustaría mejorar"], accion: "seguir", motivo: "sigue", fase: "fase 1" });
+
+    await processSetterReply(replyJob);
+
+    expect(h.fetchThread).toHaveBeenCalledOnce();
+    expect(h.upsert).toHaveBeenCalledOnce();
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ toStage: "OPEN", reason: "la empezó la persona" }) });
+    expect(h.generateReply).toHaveBeenCalledWith(expect.objectContaining({ handover: expect.objectContaining({ source: "contact", keywords: [] }) }));
+    expect(h.sendDirectMessage).toHaveBeenCalledOnce();
+  });
+
+  it("leaves alone emoji-only messages and conversations someone typed in by hand", async () => {
+    h.fetchThread.mockResolvedValue([msg("incoming", "🔥🔥", 2)]);
+    await processSetterReply(replyJob);
+    h.fetchThread.mockResolvedValue([msg("outgoing", "jaja gracias guapa", 300), msg("incoming", "oye, ¿cómo funciona tu programa?", 2)]);
+    await processSetterReply(replyJob);
+    h.fetchThread.mockResolvedValue([msg("incoming", "", 2, { hasAttachments: true })]);
+    await processSetterReply(replyJob);
+    expect(h.upsert).not.toHaveBeenCalled();
+    expect(h.generateReply).not.toHaveBeenCalled();
+    expect(h.sendAlert).not.toHaveBeenCalled();
+  });
+
+  it("keeps telling the model on later replies, and only while the mode is on", async () => {
+    const record = { ...h.record, sourceAutomationId: null, createdAt: ago(30), sentTexts: ["¿Qué te gustaría mejorar?"] };
+    h.findUnique.mockResolvedValue(record);
+    h.fetchThread.mockResolvedValue([
+      msg("incoming", "PROTOCOLO", 60),
+      msg("outgoing", "¡Aquí tienes la guía!", 59, { sentVia: "api" }),
+      msg("incoming", "gracias! una duda", 31),
+      msg("outgoing", "¿Qué te gustaría mejorar?", 29, { sentVia: "api" }),
+      msg("incoming", "perder grasa", 2),
+    ]);
+    h.generateReply.mockResolvedValue({ mensajes: ["Te entiendo"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+
+    await processSetterReply(replyJob);
+    expect(h.upsert).not.toHaveBeenCalled();
+    expect(h.generateReply.mock.calls[0][0].handover).toMatchObject({ source: "contact" });
+
+    process.env.SETTER_TAKE_NEW_CONVERSATIONS__CUENTA_N = "false";
+    await processSetterReply(replyJob);
+    expect(h.generateReply.mock.calls[1][0].handover).toBeUndefined();
+  });
+
+  it("a template conversation in the same account is still told as the template", async () => {
+    process.env.SETTER_TEMPLATE_PHRASE__CUENTA_N = "gracias por seguirme";
+    h.findUnique.mockResolvedValue(null);
+    h.fetchThread.mockResolvedValue([msg("outgoing", TEMPLATE, 120), msg("incoming", "piloto automático total", 2)]);
+    h.generateReply.mockResolvedValue({ mensajes: ["te entiendo"], accion: "seguir", motivo: "sigue", fase: "fase 1" });
+    await processSetterReply(replyJob);
+    expect(h.stageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ reason: "plantilla" }) });
+    expect(h.generateReply.mock.calls[0][0].handover).toBeUndefined();
+  });
+
+  it("keyword campaigns still answer a new conversation first; ownership starts with the record", async () => {
+    await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+    // Also with a template phrase, when Zernio is read: an eligible new DM is not owned yet.
+    process.env.SETTER_TEMPLATE_PHRASE__CUENTA_N = "gracias por seguirme";
+    h.remembered.mockResolvedValue("conv1");
+    h.fetchThread.mockResolvedValue([msg("incoming", "PROTOCOLO", 0)]);
+    await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+    h.findUnique.mockResolvedValue({ id: "sc1" });
+    await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(true);
+  });
+});
+
+describe("the link a campaign promised (SETTER_RESOURCES)", () => {
+  const OPENING = "¡Hola, ana! 🙌 ¿Qué te gustaría mejorar ahora mismo?";
+  const GUIDE = "https://guia.example/r/-o7G0Bx-Ww";
+  const extra = { programa: "sin_decidir", hueco: null, avisar: null, llamada_reservada: false };
+  const handedOver = (overrides: Record<string, unknown> = {}) => ({
+    ...h.record,
+    stage: "OPEN",
+    sourceAutomationId: "cmwxiddh4000008jm4ckda4cd",
+    zernioConversationId: "conv1",
+    createdAt: ago(30),
+    sentTexts: [OPENING],
+    ...overrides,
+  });
+  const sentTexts = () => h.sendDirectMessage.mock.calls.map((c) => c[0].message);
+  const thread = () => [msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "perder grasa, llevo años igual", 2)];
+
+  beforeEach(() => {
+    Object.assign(process.env, {
+      SETTER_ACCOUNT_USERNAMES: "cuenta_r",
+      SETTER_PROMPT__CUENTA_R: "prompt de R",
+      SETTER_DRY_RUN__CUENTA_R: "false",
+      SETTER_RESOURCES__CUENTA_R: `cmwxiddh4000008jm4ckda4cd=${GUIDE} otra=https://otra.example`,
+    });
+    h.accountFind.mockResolvedValue({ id: "acc1", provider: "ZERNIO", username: "cuenta_r", instagramId: "ig1", workspaceId: "w1", zernioAccountId: "za1", accessToken: "" });
+    h.automationFind.mockResolvedValue({ keywords: ["PROTOCOLO"] });
+    h.findUnique.mockResolvedValue(handedOver());
+    h.fetchThread.mockResolvedValue(thread());
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (key.endsWith("__CUENTA_R")) delete process.env[key];
+  });
+
+  it("adds it right after the first bubble when the model forgot it", async () => {
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo 🙌", "¿Desde cuándo te pasa?", "Cuéntame"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    expect(sentTexts()).toEqual(["Te entiendo 🙌", GUIDE, "¿Desde cuándo te pasa?", "Cuéntame"]);
+    expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ sentTexts: { push: GUIDE } }) }));
+    expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "REPLY_SENT", detail: expect.objectContaining({ resourceAdded: true }) }) });
+  });
+
+  it("also with pedir_hueco and cerrar", async () => {
+    for (const accion of ["pedir_hueco", "cerrar"] as const) {
+      h.sendDirectMessage.mockClear();
+      h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Genial"], accion, motivo: "m", fase: "f", hueco: accion === "pedir_hueco" ? { disponibilidad: "lunes", zona_horaria: "", correo: "" } : null });
+      await processSetterReply(replyJob);
+      expect(sentTexts()).toEqual(["Genial", GUIDE]);
+    }
+  });
+
+  it("leaves the reply alone when the model already sent it", async () => {
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo", `Aquí la tienes 👉 ${GUIDE}`], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    expect(sentTexts()).toEqual(["Te entiendo", `Aquí la tienes 👉 ${GUIDE}`]);
+  });
+
+  it("only the first time: once it is in the thread it never goes again", async () => {
+    h.findUnique.mockResolvedValue(handedOver({ sentTexts: [OPENING, GUIDE] }));
+    h.fetchThread.mockResolvedValue([
+      msg("outgoing", OPENING, 60, { sentVia: "api" }),
+      msg("incoming", "perder grasa", 50),
+      msg("outgoing", GUIDE, 49, { sentVia: "api" }),
+      msg("incoming", "gracias!", 2),
+    ]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["A ti 🙌", "¿La has podido mirar?"], accion: "seguir", motivo: "sigue", fase: "fase 3" });
+    await processSetterReply(replyJob);
+    expect(sentTexts()).toEqual(["A ti 🙌", "¿La has podido mirar?"]);
+  });
+
+  it("does not send it when the conversation passes to the owner, and tells the owner to send it", async () => {
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Esto prefiero verlo contigo en persona."], accion: "pasar_a_humano", motivo: "medicación", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    expect(sentTexts()).toEqual(["Esto prefiero verlo contigo en persona."]);
+    const alert = h.sendAlert.mock.calls.find(([arg]) => arg.target === "owner")?.[0];
+    expect(alert.text).toContain("medicación");
+    expect(alert.text).toContain(`todavía no le ha llegado el enlace que prometía la campaña. Mándaselo tú: ${GUIDE}`);
+
+    h.sendAlert.mockClear();
+    h.sendDirectMessage.mockClear();
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: [], accion: "no_contestar", motivo: "spam", fase: "f" });
+    await processSetterReply(replyJob);
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+    expect(h.sendAlert.mock.calls[0][0].text).toContain(GUIDE);
+  });
+
+  it("tells the owner when Instagram stops the send before the link went out", async () => {
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    h.sendDirectMessage.mockRejectedValue(new ZernioApiError(409));
+    await processSetterReply(replyJob);
+    expect(h.sendAlert).toHaveBeenCalledWith(expect.objectContaining({ target: "owner", text: expect.stringContaining(GUIDE) }));
+  });
+
+  it("changes nothing for a campaign without a link, or a conversation no campaign handed over", async () => {
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    h.findUnique.mockResolvedValue(handedOver({ sourceAutomationId: "sin_enlace" }));
+    await processSetterReply(replyJob);
+    h.findUnique.mockResolvedValue(handedOver({ sourceAutomationId: "toString" }));
+    await processSetterReply(replyJob);
+    expect(sentTexts()).toEqual(["Te entiendo", "Te entiendo"]);
+
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo"], accion: "pasar_a_humano", motivo: "m", fase: "f" });
+    await processSetterReply(replyJob);
+    expect(h.sendAlert.mock.calls.every(([arg]) => !String(arg.text).includes("prometía la campaña"))).toBe(true);
+  });
+
+  it("in dry run the draft carries it too, once", async () => {
+    process.env.SETTER_DRY_RUN__CUENTA_R = "true";
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Te entiendo 🙌", "¿Desde cuándo?"], accion: "seguir", motivo: "sigue", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    expect(h.sendDirectMessage).not.toHaveBeenCalled();
+    expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "DRAFT", detail: expect.objectContaining({ mensajes: ["Te entiendo 🙌", GUIDE, "¿Desde cuándo?"], resourceAdded: true }) }) });
+    const draft = h.sendAlert.mock.calls.find(([arg]) => arg.target === "reviewer")?.[0];
+    expect(draft.text).toContain(GUIDE);
+
+    // An earlier draft already carried it: the next one does not add it again.
+    h.eventCreate.mockClear();
+    h.fetchThread.mockResolvedValue([msg("outgoing", OPENING, 20, { sentVia: "api" }), msg("incoming", "perder grasa", 15), msg("incoming", "desde hace dos años", 2)]);
+    h.eventFindMany.mockResolvedValue([{ id: "d1", createdAt: ago(14), detail: { mensajes: ["Te entiendo 🙌", GUIDE, "¿Desde cuándo?"] } }]);
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Dos años es mucho"], accion: "seguir", motivo: "sigue", fase: "fase 3" });
+    await processSetterReply(replyJob);
+    expect(h.eventCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "DRAFT", detail: expect.objectContaining({ mensajes: ["Dos años es mucho"] }) }) });
+  });
+
+  it("in dry run a hand-off draft tells the reviewer the owner would be asked to send it", async () => {
+    process.env.SETTER_DRY_RUN__CUENTA_R = "true";
+    h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Esto lo vemos en persona."], accion: "pasar_a_humano", motivo: "medicación", fase: "fase 2" });
+    await processSetterReply(replyJob);
+    const draft = h.sendAlert.mock.calls.find(([arg]) => arg.target === "reviewer")?.[0];
+    expect(draft.text).not.toContain(GUIDE);
+    expect(draft.details).toEqual(expect.arrayContaining([expect.stringContaining(GUIDE)]));
+  });
+});

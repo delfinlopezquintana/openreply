@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   containsTemplate,
   decide,
+  hasRealText,
   insideMessagingWindow,
   MAX_TEMPLATE_FOLLOW_UPS,
   reminderAt,
@@ -9,7 +10,8 @@ import {
   type SetterState,
 } from "@/lib/setter/decide";
 import { normalizeThread, type ThreadMessage } from "@/lib/setter/thread";
-import { cleanReply, renderTranscript, splitSlashBubbles } from "@/lib/setter/brain";
+import { cleanReply, renderTranscript, splitSlashBubbles, systemBlocks } from "@/lib/setter/brain";
+import type { SetterConfig } from "@/lib/setter/config";
 
 const PHRASE = "gracias por seguirme";
 const TEMPLATE = "hola! ¿qué tal? 🙂\n\ngracias por seguirme… ¿qué te trajo por aquí?";
@@ -255,5 +257,126 @@ describe("transcript of a handed-over conversation", () => {
     expect(text).toContain("Cuenta (a mano) (hace 30 días): hace tiempo te escribí yo");
     // Manual mode keeps the transcript exactly as before.
     expect(renderTranscript({ thread, now, ownerName: "Cuenta", contactLabel: "Persona" })).not.toContain("(a mano)");
+  });
+});
+
+describe("setter taking new conversations (SETTER_TAKE_NEW_CONVERSATIONS)", () => {
+  const fresh = { ...base, templatePhrase: "", takeNewConversations: true };
+
+  it("is off by default: without the template, a new DM is left alone", () => {
+    const thread = [msg("incoming", "hola! quería información del programa", 5)];
+    expect(decide({ ...base, templatePhrase: "", state: null, thread })).toEqual({ action: "ignore", reason: "no_template" });
+    expect(decide({ ...base, state: null, thread })).toEqual({ action: "ignore", reason: "no_template" });
+  });
+
+  it("takes a DM or a story reply that a new person starts with words", () => {
+    const thread = [msg("incoming", "hola! quería información del programa", 5)];
+    expect(decide({ ...fresh, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact" });
+    expect(decide({ ...fresh, state: null, thread: [msg("incoming", "qué buena historia, ¿cómo empiezo?", 5)] }).action).toBe("reply");
+  });
+
+  it("leaves it alone when someone typed in it from the account", () => {
+    const thread = [msg("outgoing", "jaja gracias guapa", 600), msg("incoming", "oye, ¿cómo funciona tu programa?", 5)];
+    expect(decide({ ...fresh, state: null, thread })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+  });
+
+  it("takes it when the account only sent automated messages (a campaign's guide)", () => {
+    const thread = [
+      msg("incoming", "PROTOCOLO", 30),
+      msg("outgoing", "¡Aquí tienes la guía! https://guia.example", 29, { sentVia: "api" }),
+      msg("incoming", "gracias! ¿sirve si tengo hipotiroidismo?", 5),
+    ];
+    expect(decide({ ...fresh, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact" });
+  });
+
+  it("lets the campaign answer first: its guide is the newest message", () => {
+    const thread = [msg("incoming", "PROTOCOLO", 3), msg("outgoing", "¡Aquí tienes la guía!", 2, { sentVia: "api" })];
+    expect(decide({ ...fresh, state: null, thread })).toEqual({ action: "ignore", reason: "already_answered" });
+  });
+
+  it("ignores emoji-only or media-only messages instead of handing them to a human", () => {
+    for (const texts of [["🔥🔥"], ["❤️", "!!"], ["1️⃣"], [" 🙏🏻 "]]) {
+      const thread = texts.map((t, i) => msg("incoming", t, 5 - i * 0.1));
+      expect(decide({ ...fresh, state: null, thread })).toEqual({ action: "ignore", reason: "no_text" });
+    }
+    const media = [msg("incoming", "", 5, { hasAttachments: true })];
+    expect(decide({ ...fresh, state: null, thread: media })).toEqual({ action: "ignore", reason: "no_text" });
+    // Only what she wrote since the account's last message counts.
+    const afterGuide = [msg("incoming", "PROTOCOLO", 30), msg("outgoing", "la guía", 29, { sentVia: "api" }), msg("incoming", "🙏", 5)];
+    expect(decide({ ...fresh, state: null, thread: afterGuide })).toEqual({ action: "ignore", reason: "no_text" });
+  });
+
+  it("takes words that come with a photo or an emoji", () => {
+    const thread = [msg("incoming", "", 6, { hasAttachments: true }), msg("incoming", "esto es lo que como 😅", 5)];
+    expect(decide({ ...fresh, state: null, thread }).action).toBe("reply");
+  });
+
+  it("still waits for more bubbles", () => {
+    const thread = [msg("incoming", "hola", 0.5), msg("incoming", "quería info", 0.2)];
+    expect(decide({ ...fresh, state: null, thread })).toEqual({ action: "wait", reason: "debounce" });
+  });
+
+  it("keeps the template path exactly as before, with or without the mode", () => {
+    const thread = [msg("outgoing", TEMPLATE, 120), msg("incoming", "me pasa lo de nunca es suficiente", 5)];
+    expect(decide({ ...base, takeNewConversations: true, state: null, thread })).toStrictEqual({ action: "reply", start: true });
+    expect(decide({ ...base, state: null, thread })).toStrictEqual({ action: "reply", start: true });
+    // A hand-typed message that is not the template: not the template path, and not a new conversation either.
+    const typed = [msg("outgoing", "hola! gracias por tu mensaje", 120), msg("incoming", "cambio", 5)];
+    expect(decide({ ...base, takeNewConversations: true, state: null, thread: typed })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+  });
+
+  it("changes nothing once the setter has the conversation", () => {
+    const own = msg("outgoing", "cuéntame más", 20, { sentVia: "api" });
+    const state = active({ sentTexts: ["cuéntame más"] });
+    expect(decide({ ...fresh, state, thread: [msg("incoming", "hola", 40), own, msg("incoming", "", 5, { hasAttachments: true })] })).toEqual({ action: "handoff", reason: "attachment_only" });
+    expect(decide({ ...fresh, state, thread: [msg("incoming", "hola", 40), own, msg("incoming", "👍", 5)] })).toEqual({ action: "reply", start: false });
+    expect(decide({ ...fresh, state, thread: [msg("incoming", "hola", 40), msg("outgoing", "te escribo yo", 20), msg("incoming", "vale", 5)] })).toEqual({ action: "takeover", reason: "owner_typed" });
+  });
+});
+
+describe("real text", () => {
+  it("needs a letter or a digit beyond emojis, punctuation and spaces", () => {
+    expect(hasRealText("ok")).toBe(true);
+    expect(hasRealText("¿10?")).toBe(true);
+    expect(hasRealText("ñ")).toBe(true);
+    expect(hasRealText("😍 me encanta")).toBe(true);
+    for (const text of ["", "  ", "👍", "❤️‍🔥", "🇪🇸", "!!!", "¿?", "1️⃣2️⃣", "👋🏽"]) expect(hasRealText(text)).toBe(false);
+  });
+});
+
+describe("transcript of a conversation the person started", () => {
+  const config = { prompt: "prompt", promptPath: "", knowledge: "", knowledgePath: "", ownerName: "Nahum", contactLabel: "Persona", links: [] } as unknown as SetterConfig;
+
+  it("tells the model she started it and marks only the campaign's automated messages", () => {
+    const thread = [
+      msg("incoming", "PROTOCOLO", 60),
+      msg("outgoing", "¡Aquí tienes la guía!", 59, { sentVia: "api" }),
+      msg("incoming", "gracias! una duda", 30),
+      msg("outgoing", "claro, dime", 29, { sentVia: "api" }),
+      msg("outgoing", "un borrador anterior", 28, { sentVia: "draft" }),
+      msg("incoming", "¿sirve con hipotiroidismo?", 5),
+    ];
+    const handover = { keywords: [], state: { sentMessageIds: [], sentTexts: ["claro, dime"] }, source: "contact" as const };
+    const text = renderTranscript({ thread, now, ownerName: "Nahum", contactLabel: "Persona", handover });
+    expect(text.match(/Nahum \(automático\)/g)).toHaveLength(1);
+    expect(text).toContain("Nahum (automático) (hace 59 min): ¡Aquí tienes la guía!");
+    expect(text).toContain("Nahum (hace 29 min): claro, dime");
+    expect(text).toContain("Nahum (hace 28 min): un borrador anterior");
+    expect(text).not.toContain("(a mano)");
+
+    const technical = systemBlocks(config, handover).map((b) => b.text).join("\n");
+    expect(technical).toContain("La empezó la persona por su cuenta");
+    expect(technical).toContain("respondiendo a una historia");
+    expect(technical).not.toContain("Empezó con una campaña");
+  });
+
+  it("leaves the template and campaign wording as it was", () => {
+    const template = systemBlocks(config).map((b) => b.text).join("\n");
+    expect(template).toContain("el primero se escribió a mano");
+    expect(template).not.toContain("La empezó la persona");
+    const campaign = systemBlocks(config, { keywords: ["PALABRA"], state: { sentMessageIds: [], sentTexts: [] } }).map((b) => b.text).join("\n");
+    expect(campaign).toContain("Empezó con una campaña automática: la persona escribió «PALABRA»");
+    const thread = [msg("outgoing", "aquí tienes la guía", 20, { sentVia: "api" }), msg("incoming", "gracias", 5)];
+    expect(renderTranscript({ thread, now, ownerName: "Nahum", contactLabel: "Persona", handover: { keywords: ["PALABRA"], state: { sentMessageIds: [], sentTexts: [] } } })).not.toContain("(automático)");
   });
 });

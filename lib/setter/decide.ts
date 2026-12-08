@@ -28,7 +28,8 @@ export type SetterDecision =
   | { action: "wait"; reason: string }
   | { action: "handoff"; reason: string }
   | { action: "takeover"; reason: string }
-  | { action: "reply"; start: boolean };
+  /** origin "contact": a new conversation the person started on their own (takeNewConversations). */
+  | { action: "reply"; start: boolean; origin?: "contact" };
 
 /** Whether an outgoing message was sent by the setter (as opposed to typed by the owner). */
 export function isSetterMessage(message: ThreadMessage, state: Pick<SetterState, "sentMessageIds" | "sentTexts">): boolean {
@@ -38,9 +39,18 @@ export function isSetterMessage(message: ThreadMessage, state: Pick<SetterState,
 }
 
 /** Outgoing messages typed by a person in the app (no automation tag). */
-function isOwnerTyped(message: ThreadMessage, state: SetterState | null): boolean {
+export function isOwnerTyped(message: ThreadMessage, state: Pick<SetterState, "sentMessageIds" | "sentTexts"> | null): boolean {
   if (message.direction !== "outgoing" || message.sentVia) return false;
   return !state || !isSetterMessage(message, state);
+}
+
+/**
+ * Whether a message carries words: at least one letter or digit once emojis
+ * are gone. Emojis, punctuation and spaces alone ("👍", "❤️🔥", "!!") do not.
+ */
+export function hasRealText(text: string): boolean {
+  // Keycap emojis ("1️⃣") are built on a digit; drop them before looking for one.
+  return /[\p{L}\p{N}]/u.test(text.replace(/[0-9#*]️?⃣/gu, ""));
 }
 
 /** Hand-typed follow-ups («Hola, todo bien?») the account may send after the template, unanswered, and still let the setter start. */
@@ -82,6 +92,11 @@ function openedByTemplate(thread: ThreadMessage[], phrase: string): boolean {
  *   never answered (never without a template phrase: campaigns register their
  *   conversations when they send the opening DM, so those arrive here already
  *   taken on).
+ * - Not taken on, no template, and `takeNewConversations` on: start a
+ *   conversation the person began on their own (a DM, a story reply) when
+ *   nobody typed in it from the account (a campaign's automated sends are
+ *   fine) and her newest messages carry words. Emoji-only or media-only: leave
+ *   it alone (`no_text`); someone typed by hand: `owner_typed_before`.
  * - Taken on: stop for good if the owner typed something after the setter took
  *   the conversation (the owner is talking now).
  * - Never answer when the newest message is already outgoing.
@@ -90,12 +105,15 @@ export function decide({
   state,
   thread,
   templatePhrase,
+  takeNewConversations = false,
   now,
   debounceMs,
 }: {
   state: SetterState | null;
   thread: ThreadMessage[];
   templatePhrase: string;
+  /** Also start conversations the person began on their own (off: only the template and campaigns). */
+  takeNewConversations?: boolean;
   now: Date;
   debounceMs: number;
 }): SetterDecision {
@@ -105,9 +123,13 @@ export function decide({
 
   if (state && state.status !== "ACTIVE") return { action: "ignore", reason: `status_${state.status.toLowerCase()}` };
 
+  let origin: "contact" | undefined;
   if (!state) {
     if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase)) {
-      return { action: "ignore", reason: "no_template" };
+      if (!takeNewConversations) return { action: "ignore", reason: "no_template" };
+      // Someone already talks to this person by hand: not a new conversation.
+      if (thread.some((m) => isOwnerTyped(m, null))) return { action: "ignore", reason: "owner_typed_before" };
+      origin = "contact";
     }
   } else {
     const takenOnAt = state.createdAt.getTime();
@@ -124,11 +146,16 @@ export function decide({
   // photo, sticker): the model cannot read them, so the owner answers.
   const lastOutgoingIndex = thread.map((m) => m.direction).lastIndexOf("outgoing");
   const pending = thread.slice(lastOutgoingIndex + 1);
+  // A stranger's emoji, sticker, photo or audio: nothing to answer, and nobody
+  // to hand it to yet. Left as it is.
+  if (origin === "contact" && !pending.some((m) => hasRealText(m.text))) {
+    return { action: "ignore", reason: "no_text" };
+  }
   if (pending.length && pending.every((m) => !m.text) && pending.some((m) => m.hasAttachments)) {
     return { action: "handoff", reason: "attachment_only" };
   }
 
-  return { action: "reply", start: !state };
+  return origin ? { action: "reply", start: true, origin } : { action: "reply", start: !state };
 }
 
 /**

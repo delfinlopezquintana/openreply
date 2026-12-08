@@ -34,15 +34,31 @@ export type SetterReply = z.infer<typeof SetterReplySchema>;
 
 export class SetterBrainError extends Error {}
 
-/** A conversation a campaign handed over: its keywords, and what the setter sent. */
+/**
+ * How the conversation reached the setter when it was not the template: a
+ * campaign handed it over (its keywords), or the person started it on their
+ * own ("contact": a DM or a story reply). And what the setter sent.
+ */
 export interface SetterHandover {
   keywords: string[];
   state: Pick<SetterState, "sentMessageIds" | "sentTexts">;
+  /** Default "campaign". */
+  source?: "campaign" | "contact";
 }
 
 /** Outgoing messages typed in the app by the owner (not by a campaign or the setter). */
 function typedByOwner(message: ThreadMessage, handover: SetterHandover): boolean {
   return message.direction === "outgoing" && !message.sentVia && !isSetterMessage(message, handover.state);
+}
+
+/** Outgoing messages a campaign sent on its own (a guide asked for with a word): not the setter's, not a dry-run draft. */
+function sentByCampaign(message: ThreadMessage, handover: SetterHandover): boolean {
+  return (
+    message.direction === "outgoing" &&
+    Boolean(message.sentVia) &&
+    message.sentVia !== "draft" &&
+    !isSetterMessage(message, handover.state)
+  );
 }
 
 const MAX_BUBBLES = 3;
@@ -51,6 +67,9 @@ const MAX_BUBBLE_CHARS = 900;
 function originLines(owner: string, contact: string, handover?: SetterHandover): string {
   if (!handover) {
     return `La conversación te llega como transcripción. «${owner}» son los mensajes de la cuenta: el primero se escribió a mano y los siguientes los escribiste tú. «${contact}» es la persona con la que hablas.`;
+  }
+  if (handover.source === "contact") {
+    return `La conversación te llega como transcripción. La empezó la persona por su cuenta, con un mensaje directo o respondiendo a una historia de la cuenta: nadie le escribió primero, ni ${owner} ni una campaña. Si su primer mensaje parece responder a algo que no ves, seguramente es una historia: no hagas como si supieras qué decía. Los mensajes de «${owner} (automático)» los mandó una campaña automática como respuesta a lo que escribió (por ejemplo, un enlace que pidió con una palabra). Los demás mensajes de «${owner}» los escribiste tú. «${contact}» es la persona con la que hablas.`;
   }
   const words = handover.keywords.length ? handover.keywords.map((k) => `«${k}»`).join(" o ") : "la palabra de una campaña";
   return `La conversación te llega como transcripción. Empezó con una campaña automática: la persona escribió ${words} en un comentario o por mensaje directo, y la campaña le mandó el mensaje de «${owner}» que va justo antes de su respuesta. Los mensajes de «${owner}» que vienen después los escribiste tú. Los marcados «${owner} (a mano)» los escribió ${owner} en persona antes de que te pasaran la conversación. «${contact}» es la persona con la que hablas.`;
@@ -161,7 +180,9 @@ export function renderTranscript({
       m.direction === "outgoing"
         ? handover && typedByOwner(m, handover)
           ? `${ownerName} (a mano)`
-          : ownerName
+          : handover?.source === "contact" && sentByCampaign(m, handover)
+            ? `${ownerName} (automático)`
+            : ownerName
         : contactLabel;
     const body = m.text || (m.hasAttachments ? "[audio, foto o archivo sin texto]" : "[mensaje vacío]");
     return `${who} (${ago(m.createdAt, now)}): ${body}`;
@@ -290,7 +311,7 @@ export async function generateReply({
   thread: ThreadMessage[];
   now?: Date;
   participantName?: string;
-  /** Set when a campaign handed the conversation over. */
+  /** Set when a campaign handed the conversation over, or the person started it (source "contact"). */
   handover?: SetterHandover;
   /** What the reviewer taught the setter for this account. */
   lessons?: SetterLessonText[];

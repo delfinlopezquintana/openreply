@@ -9,11 +9,16 @@
  *   SETTER_PROMPT / SETTER_PROMPT_PATH  system prompt text, or a file with it (required)
  *   SETTER_TEMPLATE_PHRASE=...          phrase that marks the owner's opening message
  *                                       (manual mode only; campaigns can hand over without it)
+ *   SETTER_TAKE_NEW_CONVERSATIONS=true  also take conversations a new person starts on their
+ *                                       own (a DM or a story reply); default false (see decide)
  *   SETTER_OWNER_NAME / SETTER_CONTACT_LABEL   names used in the transcript
  *   SETTER_CALENDAR_URL=...             replaces [ENLACE_AGENDA] in the prompt
  *   SETTER_LINKS="ENLACE_A=https://… ENLACE_B=https://…"
  *                                       more links, separated by spaces or new lines:
  *                                       [ENLACE_A] in the prompt becomes its link
+ *   SETTER_RESOURCES="<automationId>=https://… …"
+ *                                       the link each "hand over to the setter" campaign
+ *                                       promised (a guide): the worker makes sure it goes out
  *   SETTER_REMINDER_AFTER_LINK / SETTER_REMINDER_NO_REPLY   reminder texts
  *   SETTER_MODEL / SETTER_EFFORT        Claude model and effort
  *   SETTER_DEBOUNCE_MS                  wait for more bubbles before answering (default 60000)
@@ -39,7 +44,8 @@
  * Per-account settings: the same names with "__" and the account's username in
  * capitals ("." and other symbols become "_"), e.g. SETTER_PROMPT__MY_ACCOUNT.
  * An account with any such variable takes its content (prompt, phrase, names,
- * links, reminder texts, alert chats and emails, knowledge, dry run) only from its own variables and
+ * links, resources, reminder texts, alert chats and emails, knowledge, dry run,
+ * taking new conversations) only from its own variables and
  * never from the general ones, so one account's prompt can't leak into
  * another's. Its dry run defaults to true. Model, effort, alert provider, bot
  * token and timings fall back to the general values. SETTER_ENABLED and
@@ -79,11 +85,15 @@ export interface SetterConfig {
   prompt: string;
   promptPath: string;
   templatePhrase: string;
+  /** Also take conversations a new person starts on their own, with no template or campaign. */
+  takeNewConversations: boolean;
   ownerName: string;
   contactLabel: string;
   calendarUrl: string;
   /** Every link the prompt can use: [ENLACE_AGENDA] (calendarUrl) first, then SETTER_LINKS. */
   links: SetterLink[];
+  /** Link each campaign promised, by Automation.id: the setter makes sure it goes out once. */
+  resources: Record<string, string>;
   reminderAfterLink: string;
   reminderNoReply: string;
   model: string;
@@ -148,6 +158,16 @@ function parseLinks(value: string | undefined): SetterLink[] {
     .map((match) => ({ placeholder: match[1].toUpperCase(), url: match[2] }));
 }
 
+/** "<automationId>=https://…" pairs, separated by spaces or new lines. The first entry for a campaign wins; others are ignored. */
+function parseResources(value: string | undefined): Record<string, string> {
+  const resources: Record<string, string> = {};
+  for (const entry of (value ?? "").replace(/\\n/g, "\n").split(/\s+/)) {
+    const match = /^([A-Za-z0-9_-]+)=(https?:\/\/\S+)$/.exec(entry);
+    if (match && !Object.hasOwn(resources, match[1])) resources[match[1]] = match[2];
+  }
+  return resources;
+}
+
 function allLinks(calendarUrl: string, more: string | undefined): SetterLink[] {
   const links = [...(calendarUrl ? [{ placeholder: "ENLACE_AGENDA", url: calendarUrl }] : []), ...parseLinks(more)];
   return links.filter((link, i) => links.findIndex((other) => other.placeholder === link.placeholder) === i);
@@ -185,10 +205,12 @@ export function getSetterConfig(username?: string | null): SetterConfig {
     prompt: (content("SETTER_PROMPT") ?? "").replace(/\\n/g, "\n").trim(),
     promptPath: clean(content("SETTER_PROMPT_PATH")),
     templatePhrase: clean(content("SETTER_TEMPLATE_PHRASE")),
+    takeNewConversations: isOn(content("SETTER_TAKE_NEW_CONVERSATIONS"), false),
     ownerName: clean(content("SETTER_OWNER_NAME"), "la cuenta"),
     contactLabel: clean(content("SETTER_CONTACT_LABEL"), "Persona"),
     calendarUrl,
     links: allLinks(calendarUrl, content("SETTER_LINKS")),
+    resources: parseResources(content("SETTER_RESOURCES")),
     reminderAfterLink: clean(content("SETTER_REMINDER_AFTER_LINK"), "¿pudiste ver algún hueco? sin prisa"),
     reminderNoReply: clean(content("SETTER_REMINDER_NO_REPLY"), "¿todo bien? sin prisa, cuando te apetezca me cuentas"),
     model: clean(shared("SETTER_MODEL"), "claude-opus-5-5"),
@@ -232,7 +254,8 @@ export function setterListedFor(username: string | null | undefined, config: Set
 /**
  * The worker side: whether the setter may answer for this account. A setter
  * without a prompt never acts, so a half-done setup stays harmless. Taking on
- * a conversation by hand additionally needs the template phrase (see decide).
+ * a conversation by hand additionally needs the template phrase, and one a new
+ * person starts on their own needs takeNewConversations (see decide).
  */
 export function setterActiveFor(username: string | null | undefined, config: SetterConfig = getSetterConfig(username)): boolean {
   return listed(username, config) && Boolean(config.prompt || config.promptPath);
