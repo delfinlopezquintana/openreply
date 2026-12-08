@@ -15,6 +15,13 @@ const POLL_INTERVAL_MS = Number(
 
 console.log("[DM Worker] Started");
 
+// Setter v2: registers its runtime only when SETTER_V2_ENABLED=true (off by default).
+if (process.env.SETTER_V2_ENABLED === "true") {
+  void import("@/lib/setter/engine/wire")
+    .then(({ installSetterV2Runtime }) => installSetterV2Runtime())
+    .catch((error) => console.error("[setter-v2] runtime not installed:", error instanceof Error ? error.message : error));
+}
+
 async function heartbeat() {
   try {
     await recordWorkerHeartbeat({
