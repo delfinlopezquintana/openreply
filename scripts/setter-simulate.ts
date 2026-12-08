@@ -16,6 +16,8 @@
  *   - Single reply (manual mode): "name": [{ "de": "cuenta" | "persona", "texto": "...", "hace_min": 30 }].
  *     An optional "_plantilla" string replaces "{{plantilla}}" in any turn.
  *   - Whole conversation (campaign hand-over): "name": { "persona": ["...", "..."], "usuario"?, "apertura"?, "palabra"? }.
+ *     Optional "antes": [{ "de": "cuenta" | "persona", "texto": "...", "hace_dias": 10 }], an older
+ *     exchange in the same thread ("cuenta" = typed by hand from the account).
  *     The campaign's opening DM ("_apertura", or the entry's own) starts the thread;
  *     then each message of the person gets the setter's real answer, until it
  *     hands off, closes or the messages run out. "{username}" in the opening
@@ -64,7 +66,9 @@ function tracked(slots: SlotLookup | undefined): SlotLookup | undefined {
 }
 
 type Turn = { de: "cuenta" | "persona"; texto: string; hace_min?: number };
-type Conversation = { persona: string[]; usuario?: string; apertura?: string; palabra?: string };
+/** A message from before the campaign: hand-typed by the account ("cuenta") or written by the person. */
+type Earlier = { de: "cuenta" | "persona"; texto: string; hace_dias?: number };
+type Conversation = { persona: string[]; usuario?: string; apertura?: string; palabra?: string; antes?: Earlier[] };
 
 function arg(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
@@ -130,12 +134,26 @@ async function runConversation(
   let clock = Date.now() - (conv.persona.length * 4 + 5) * 60_000;
   const at = (minutes: number) => new Date((clock += minutes * 60_000));
   let seq = 0;
+  // "antes": an older exchange in the same thread (hand-typed by the account, or by the person).
+  const earlier: ThreadMessage[] = (conv.antes ?? []).map((m) => ({
+    id: `sim${seq++}`,
+    direction: m.de === "cuenta" ? "outgoing" : "incoming",
+    text: m.texto,
+    createdAt: new Date(clock - (m.hace_dias ?? 10) * 86_400_000),
+    sentVia: null,
+    hasAttachments: false,
+  }));
   const thread: ThreadMessage[] = [
+    ...earlier,
     { id: `sim${seq++}`, direction: "outgoing", text: opening, createdAt: at(0), sentVia: "campaign", hasAttachments: false },
   ];
   const handover: SetterHandover = { keywords: keyword ? [keyword] : [], state: { sentMessageIds: [], sentTexts: [opening] } };
 
   print(`\n## ${name}\n`);
+  for (const [i, m] of (conv.antes ?? []).entries()) {
+    print(`> _Antes (hace ${m.hace_dias ?? 10} días)_ **${m.de === "cuenta" ? `${config.ownerName} (a mano)` : `@${username}`}:** ${quoted(earlier[i].text)}`);
+    print(`>`);
+  }
   print(`> **Campaña** (comentó ${keyword || "la palabra"}): ${opening}`);
   print(`>`);
   for (const text of conv.persona) {
