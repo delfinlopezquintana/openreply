@@ -17,6 +17,8 @@ export interface ValidatorCtx {
   ownerName: string;
   /** Name deduced but not confirmed (state.name.value while status is "to_confirm"); it must not be used yet. */
   candidateName?: string | null;
+  /** Questions the account already asked in this conversation (most recent last). */
+  previousQuestions?: string[];
 }
 
 export type Validator = (bubbles: string[], ctx: ValidatorCtx) => Violation[];

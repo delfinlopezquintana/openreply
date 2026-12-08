@@ -18,6 +18,7 @@ import { validateLinks } from "./links";
 import { validateName } from "./name";
 import { validatePhrases } from "./phrases";
 import { validateQuestions } from "./questions";
+import { validateRepeatedQuestion } from "./repeat";
 import { validateThirdPerson } from "./third-person";
 import { hard, type Validator, type ValidatorCtx } from "./types";
 
@@ -25,6 +26,7 @@ export type { ValidatorCtx } from "./types";
 
 const VALIDATORS: Validator[] = [
   validateQuestions,
+  validateRepeatedQuestion,
   validateLength,
   validateEmojis,
   validatePhrases,

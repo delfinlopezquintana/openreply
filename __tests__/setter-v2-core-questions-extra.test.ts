@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { isCompoundQuestion, questionSentences, validateQuestions } from "@/lib/setter/core/validators/questions";
+import { overlap, validateRepeatedQuestion } from "@/lib/setter/core/validators/repeat";
+import { previousQuestions } from "@/lib/setter/engine/context";
+import type { ValidatorCtx } from "@/lib/setter/core/validators/types";
+import { makeTestHarness } from "./fixtures/setter-v2-harness";
+
+const brief = {
+  intent: "reply" as const, goal: "", acknowledge: "", keyPoints: [], question: null, facts: [], links: [], slots: [],
+  nameAction: "none" as const, addressAs: null, greeting: "none" as const, tone: "", maxBubbles: 3, mustAvoid: [],
+};
+const ctx = (previous: string[] = []): ValidatorCtx => ({
+  harness: makeTestHarness(), brief, confirmedName: null, lastOutgoingAt: null, now: new Date(), ownerName: "Nahum", previousQuestions: previous,
+});
+
+describe("compound questions (seen in the v2 simulations)", () => {
+  it.each([
+    "cómo es un día normal para ti así y desde cuándo la arrastras?",
+    "desde cuándo llevas con este objetivo y qué has probado hasta ahora?",
+    "has probado ya algo para cambiarlo y qué tal te fue?",
+    "Cuéntame, qué objetivo quieres conseguir y cómo estás entrenando ahora mismo?",
+  ])("flags «%s»", (q) => {
+    expect(isCompoundQuestion(q)).toBe(true);
+    expect(validateQuestions([q], ctx()).map((v) => v.code)).toContain("compound_question");
+  });
+
+  it.each([
+    "qué es lo que más te cansa o te frena?",
+    "te viene mejor por la mañana o por la tarde?",
+    "cómo es un día normal para ti y lo que más te pesa?",
+    "has probado algo para cambiarlo?",
+    "y cómo lo llevas?",
+  ])("allows «%s»", (q) => {
+    expect(isCompoundQuestion(q)).toBe(false);
+  });
+
+  it("extracts question sentences", () => {
+    expect(questionSentences("Te entiendo !!! Cuéntame, desde cuándo te pasa? Y qué has probado?")).toEqual(["Cuéntame, desde cuándo te pasa?", "Y qué has probado?"]);
+  });
+});
+
+describe("repeated questions", () => {
+  it("flags a question the account already asked", () => {
+    const previous = ["has probado ya algún plan o cambio en la alimentación para mejorarlo?"];
+    const v = validateRepeatedQuestion(["Y dime, has probado algún plan o cambio en la alimentación para mejorarlo?"], ctx(previous));
+    expect(v.map((x) => x.code)).toEqual(["repeated_question"]);
+  });
+
+  it("lets a different question through", () => {
+    const previous = ["has probado ya algún plan o cambio en la alimentación?"];
+    expect(validateRepeatedQuestion(["qué te gustaría poder hacer por las tardes cuando esto mejore?"], ctx(previous))).toEqual([]);
+    expect(overlap("hola?", "qué tal?")).toBe(0);
+  });
+
+  it("collects previous questions from outgoing messages only", () => {
+    const thread = [
+      { id: "1", direction: "outgoing", text: "Muy buenas !!! qué te gustaría mejorar?", createdAt: new Date() },
+      { id: "2", direction: "incoming", text: "y tú qué haces?", createdAt: new Date() },
+    ] as unknown as Parameters<typeof previousQuestions>[0];
+    expect(previousQuestions(thread)).toEqual(["qué te gustaría mejorar?"]);
+  });
+});

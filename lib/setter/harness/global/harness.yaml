@@ -282,8 +282,8 @@ rules:
 
 safety:
   crisisLines:
-    es-ES: "Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora."
-    es-419: "Si estás en peligro ahora mismo, llama al número de emergencias de tu país. Y si necesitas hablar con alguien, busca la línea de ayuda de tu país: te atienden gratis y a cualquier hora."
+    es-ES: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
+    es-419: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al número de emergencias de tu país. Y si necesitas hablar con alguien, busca la línea de ayuda de tu país: te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
   minorText:
     es-ES: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"
     es-419: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"

@@ -32,9 +32,10 @@ describe("global layer", () => {
     expect(g.scoring?.criteria?.map((c) => c.id)).toEqual(["pain_intensity", "desire_clarity", "urgency", "offer_fit", "openness", "engagement"]);
     expect(g.scoring?.bookingThreshold).toBe(5);
     expect(g.writer).toMatchObject({ maxBubbles: 3, maxWordsPerBubble: 35, maxWordsPerTurn: 70, maxQuestions: 1, greetingGapHours: 12 });
-    expect(g.safety?.crisisLines?.["es-ES"]).toBe(
-      "Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora."
-    );
+    const crisisEs = g.safety?.crisisLines?.["es-ES"] ?? "";
+    expect(crisisEs).toContain("112");
+    expect(crisisEs).toContain("024");
+    expect(crisisEs).toContain("número de emergencias de tu país");
     expect(Object.keys(g.safety?.crisisLines ?? {}).sort()).toEqual(["es-419", "es-ES"]);
     expect(g.crm?.enabled).toBe(false);
   });

@@ -47,6 +47,8 @@ export interface ValidatorCtxLike {
   lastOutgoingAt: Date | null;
   now: Date;
   ownerName: string;
+  /** Questions the account already asked in this conversation. */
+  previousQuestions?: string[];
 }
 
 export interface PolicyOverrideLike {

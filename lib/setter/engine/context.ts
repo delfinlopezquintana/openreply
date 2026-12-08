@@ -6,6 +6,7 @@
  * impure is injected through `EngineDeps`; nothing here imports WS2/WS3 modules.
  */
 
+import { questionSentences } from "../core/validators/questions";
 import type { LockHandle } from "../ports/lock";
 import type { SpecialistCtx, WriterInput } from "../agents/types";
 import type {
@@ -149,7 +150,15 @@ export function buildValidatorCtx(args: {
     lastOutgoingAt: lastOutgoingAt(args.thread),
     now: args.now,
     ownerName: args.harness.client.ownerName,
+    previousQuestions: previousQuestions(args.thread),
   };
+}
+
+/** The questions the account already asked (outgoing messages, oldest first). */
+export function previousQuestions(thread: ThreadMessage[]): string[] {
+  return thread
+    .filter((m) => m.direction === "outgoing" && m.text)
+    .flatMap((m) => questionSentences(m.text ?? ""));
 }
 
 /**
