@@ -304,3 +304,21 @@ Todo es reversible sin desplegar: volver a `LEGACY` es un comando.
 El CRM (webhook firmado hacia n8n/Twenty) va aparte y apagado: `crm.enabled`, `url` y `secretEnv` en el arnés, el secreto en Railway y `--crm true`. Detalles en `docs/setter-crm.md`.
 
 Claves de Anthropic: igual que el antiguo, `ANTHROPIC_API_KEY__<CUENTA>` si el cliente paga su uso, si no la general.
+
+## Ritmo de envío por cuenta (antiguo y v2)
+
+Para que Meta no vea un pico de mensajes de una cuenta que antes apenas escribía (`lib/setter/pacing.ts`):
+
+- **Límite por ventanas deslizantes** por cuenta: 4 mensajes por minuto, 10 cada 5 minutos y 16 cada 10 minutos. Al llenarse una ventana, el siguiente mensaje espera a que se libere hueco (la «siguiente tanda»). Antes de escribir una respuesta se comprueba el cupo; si no hay, el trabajo se reprograma sin gastar en el modelo.
+- **Calentamiento**: los límites empiezan al 35 % el primer día que el limitador ve la cuenta (1, 3 y 5) y suben en línea recta hasta el 100 % en 14 días.
+- **No siempre al instante**: a la espera de siempre (`SETTER_DEBOUNCE_MS`) se le suma un retraso aleatorio de 0 a 2 minutos.
+- Si Redis falla, el mensaje sale igual y queda en el log (no se bloquea a nadie).
+
+| Variable (general o `__<CUENTA>`) | Por defecto |
+|---|---|
+| `SETTER_PACING_ENABLED` | `true` (en los tests, apagado) |
+| `SETTER_PACING_PER_MINUTE` · `_PER_5_MIN` · `_PER_10_MIN` | 4 · 10 · 16 |
+| `SETTER_PACING_WARMUP_START` · `_WARMUP_DAYS` | 0.35 · 14 |
+| `SETTER_REPLY_JITTER_MIN_MS` · `_MAX_MS` | 0 · 120000 (en Vercel, que es quien encola) |
+
+Cuenta los mensajes del setter (los dos motores); los DMs automáticos de las campañas por palabra clave no entran en el cupo.

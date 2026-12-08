@@ -145,6 +145,7 @@ export async function buildEngineDeps(env: EnvLike = process.env): Promise<Engin
     drafts: notifiers.drafts,
     links: notifiers.links,
     calendarFor: (harness) => calendarForHarness(harness, tokenFor),
+    pacer: await (await import("../pacing")).getSendPacer(env),
     harnessProvider: { get: (clientKey, username) => harnessProvider.get(clientKey, username) },
     ...coreDeps((accountKey) => llmFor(accountKey)),
   };

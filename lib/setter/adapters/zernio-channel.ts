@@ -35,6 +35,8 @@ export interface ZernioChannelDeps {
   sendDirectMessage(args: { context: ZernioContextLike; instagramAccountId: string; userId: string; message: string }): Promise<unknown>;
   /** How many messages the owner check reads. */
   checkLimit?: number;
+  /** Called right before every send (per-account pacing). */
+  beforeSend?(accountId: string): Promise<void>;
 }
 
 const DEFAULT_CHECK_LIMIT = 10;
@@ -69,6 +71,7 @@ export function createZernioChannel(deps: ZernioChannelDeps): ChannelPort {
     async send(accountId, participantId, text, idempotencyKey) {
       const context = await deps.loadContext(accountId);
       if (!context) throw new Error(`setter-v2 channel: account ${accountId} cannot send through Zernio`);
+      if (deps.beforeSend) await deps.beforeSend(accountId);
       const result = await deps.sendDirectMessage({
         context: { ...context, operationId: idempotencyKey },
         instagramAccountId: context.instagramId,
@@ -126,5 +129,10 @@ export async function zernioChannelFromRuntime(): Promise<ChannelPort> {
     },
     fetchThread: (args) => fetchThread(args),
     sendDirectMessage: (args) => sendDirectMessage(args),
+    async beforeSend(accountId) {
+      const account = await prisma.instagramAccount.findUnique({ where: { id: accountId }, select: { username: true } });
+      const { getSendPacer } = await import("../pacing");
+      await (await getSendPacer()).acquire(accountId, account?.username ?? null);
+    },
   });
 }

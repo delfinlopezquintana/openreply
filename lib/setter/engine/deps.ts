@@ -214,6 +214,8 @@ export interface EngineDeps {
   random?: () => number;
   /** RFC-4122 UUID generator for CRM events; defaults to crypto.randomUUID. */
   newId?: () => string;
+  /** Per-account send budget (lib/setter/pacing.ts). Optional: without it nothing is paced here. */
+  pacer?: { waitBeforeReply(accountKey: string, username: string | null, expectedMessages: number): Promise<number> };
 
   // WS1 — harness
   harnessProvider: { get(clientKey: string, username?: string): Promise<EffectiveHarness> };

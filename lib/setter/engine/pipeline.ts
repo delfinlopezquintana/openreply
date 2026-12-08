@@ -164,6 +164,11 @@ async function executeTurn(job: TurnJob, deps: EngineDeps, opts: EngineOptions, 
         })
       : 0;
   if (waitMs > opts.maxInlineWaitMs) return { outcome: "deferred", delayMs: waitMs };
+  // Per-account send budget (lib/setter/pacing.ts): full now → come back later, before paying for the LLM.
+  if (job.mode === "LIVE" && deps.pacer) {
+    const pacedMs = await deps.pacer.waitBeforeReply(job.instagramAccountId, job.accountUsername, 2);
+    if (pacedMs > 0) return { outcome: "deferred", delayMs: pacedMs };
+  }
 
   const env: TurnEnv = {
     job,

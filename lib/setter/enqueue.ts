@@ -1,3 +1,4 @@
+import { pacingConfig, replyJitterMs } from "./pacing";
 import { z } from "zod";
 import { getDMQueue, getRedisConnection, SETTER_REPLY_JOB_NAME } from "@/lib/queue/client";
 import { getSetterConfig, setterListedFor } from "./config";
@@ -57,6 +58,8 @@ export async function enqueueSetterFromZernio({
     );
 
     const username = message.sender.username ?? conversation?.participantUsername ?? undefined;
+    // Not always at once: a random extra wait on top of the debounce (lib/setter/pacing.ts).
+    const delay = config.debounceMs + replyJitterMs(pacingConfig(account.username));
     await getDMQueue().add(
       SETTER_REPLY_JOB_NAME,
       {
@@ -67,12 +70,12 @@ export async function enqueueSetterFromZernio({
         zernioConversationId: conversationId,
       },
       {
-        delay: config.debounceMs,
+        delay,
         attempts: 2,
         // Debounce: each new bubble pushes the pending job back and replaces it.
         deduplication: {
           id: `setter_${account.id}_${participantId}`,
-          ttl: config.debounceMs,
+          ttl: delay,
           extend: true,
           replace: true,
         },

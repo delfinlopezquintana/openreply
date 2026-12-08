@@ -7,6 +7,7 @@ import { ZernioApiError } from "@/lib/zernio/client";
 import {
   getDMQueue,
   SETTER_REMINDER_JOB_NAME,
+  SETTER_REPLY_JOB_NAME,
   type SetterReminderJob,
   type SetterReplyJob,
 } from "@/lib/queue/client";
@@ -30,6 +31,7 @@ import { moveStage, recordOpened, type SetterStage } from "./stages";
 import { loadLessons } from "./lessons";
 import { setterLink } from "./links";
 import { typingDelayMs } from "./typing";
+import { getSendPacer } from "./pacing";
 
 type SetterConversationRow = Awaited<ReturnType<typeof prisma.setterConversation.findUnique>> & {};
 
@@ -283,6 +285,8 @@ async function sendBubbles({
     // Writing the reply takes seconds and the pauses up to tens of seconds:
     // the owner may have stepped in meanwhile, and then the setter stays quiet.
     if (ownerWrote && (await ownerWrote())) return { stoppedForOwner: true };
+    // Per-account send budget: waits here if the last minutes were busy.
+    await (await getSendPacer()).acquire(record.instagramAccountId, config.account);
     const result = await sendDirectMessage({
       context: { ...context, operationId: `${operationId}:${index}` },
       instagramAccountId: account.instagramId,
@@ -470,6 +474,18 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
 
   if (decision.action === "handoff") {
     await handOff({ config, record, job: data, reason: "ha mandado un audio o una foto", resource });
+    return;
+  }
+
+  // Send pacing (lib/setter/pacing.ts): if the account's budget is full, try again later without writing yet.
+  const pacingWait = await (await getSendPacer()).waitBeforeReply(account.id, config.account, 2);
+  if (pacingWait > 0) {
+    await getDMQueue().add(SETTER_REPLY_JOB_NAME, data, {
+      delay: pacingWait,
+      attempts: 2,
+      deduplication: { id: `setter_${account.id}_${data.participantId}`, ttl: pacingWait, extend: true, replace: true },
+    });
+    await logEvent({ conversationId: record.id, instagramAccountId: account.instagramId, participantId: data.participantId, kind: "PACED", detail: { waitMs: pacingWait } });
     return;
   }
 
