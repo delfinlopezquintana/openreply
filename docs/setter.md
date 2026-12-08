@@ -218,3 +218,71 @@ Para apagarlo, `SETTER_ENABLED=false` en el worker y en la web. Para apagarlo en
 - Que el id que devuelve Zernio al enviar coincide con el del historial. Si no coincide, el setter reconoce sus mensajes por el texto.
 - Que Zernio marca con `sentVia` los mensajes que manda una campaña. El modo prueba de campaña, la detección de lo escrito a mano y las conversaciones nuevas cuentan con ello; la pregunta de apertura se reconoce además por el texto. Si no los marca, una conversación nueva con la guía de una campaña parece escrita a mano y el setter no la coge.
 - Que Zernio puede escribir en conversaciones abiertas desde la app de Instagram. Si devuelve 409 `not_thread_owner`, hay que dar el control de las conversaciones a Zernio en Meta Business Suite.
+
+---
+
+# Setter v2 (orquestador + redactor, guiado por un arnés)
+
+El setter de arriba (`brain.ts`, `worker.ts`…) es el **antiguo (legacy)** y sigue siendo el que contesta a los clientes reales. El v2 vive al lado, en archivos nuevos, y no lo toca. Se prueba en paralelo («shadow») y se pasa cuenta por cuenta.
+
+## Cómo funciona
+
+Dos agentes por turno:
+
+- **Orquestador** (Sonnet, `claude-sonnet-5-5`): lee la conversación entera y devuelve una decisión estructurada: fase, puntuación, hechos nuevos (dolores, deseos, objeciones), nombre, siguiente acción y un **brief** exacto para el redactor.
+- **Redactor** (Opus, `claude-opus-5-5`): escribe las burbujas del DM con la voz exacta del cliente a partir del brief. Un validador comprueba las burbujas (una pregunta, emojis permitidos, frases prohibidas, longitud, enlaces) antes de enviarlas; si falla, se reparan o se usa una salida de reserva.
+
+Entre los dos hay una **política** en código (no en el prompt) que impide saltarse el embudo: no se ofrece la llamada si la puntuación no supera el umbral (por defecto 5, estrictamente mayor) o si no hay al menos un dolor y un deseo. Las fases son `CONEXION_INICIAL → DESCUBRIMIENTO → CUALIFICACION → COMPROMISO → AGENDAR`, con `OBJECIONES`, `SEGUIMIENTO`, `NURTURE`, `DESCALIFICADO` y `CERRADO` como salidas. Las acciones posibles son `REPLY`, `OFFER_BOOKING`, `SEND_BOOKING_LINK`, `PROPOSE_SLOTS`, `REQUEST_SLOT`, `HANDOFF`, `NO_REPLY`, `CLOSE` y `SCHEDULE_FOLLOWUP`.
+
+## El arnés (qué manda sobre el comportamiento)
+
+El comportamiento sale de un **arnés** en capas: global (en el repo, `lib/setter/harness/global/`) → packs (`global/packs/<nombre>/`, p. ej. `health_coaching`) → cliente. El cliente hereda y sobrescribe; lo bloqueado (`locks`: crisis, menores, «eres un bot?», una pregunta por turno como máximo, textos de seguridad) no se puede tocar.
+
+La carpeta de una capa lleva:
+
+| Archivo | Contenido |
+|---|---|
+| `harness.yaml` | La configuración (validada con `HarnessLayerSchema`, estricta: una errata falla) |
+| `orchestrator.md`, `writer.md`, `safety.md` | Solo en el global, bloqueados |
+| `playbook.md`, `voice.md`, `knowledge.md` | Se concatenan global → packs → cliente |
+| `examples/*.md` | Un ejemplo por archivo, ordenados por nombre; se suman |
+
+En el YAML, una lista normal reemplaza a la heredada; un objeto `{$replace, $remove, $append}` la modifica; las listas con `id` (`phases`, `offers`, `rules.handoff`, `rules.objections`, `scoring.criteria`) cambian solo los campos que se nombran. Los enlaces van como marcadores (`links: ENLACE_X: https://…`): el modelo solo ve el marcador y el sistema pone la URL al enviar. Nunca van claves ni tokens en el arnés.
+
+Un cliente nuevo no necesita código: una carpeta con estos archivos (plantilla en `_sistema/setter-dms/plantilla-v2/` del espacio de trabajo) y su alta. Los clientes de ejemplo: `Nahum Melgar/06-instagram/setter/harness/`, `Yeimy/setter-dm/harness/` y `Eva/setter/harness/` (borrador).
+
+## Quién contesta: `engine`
+
+`runtime.engine` del arnés y el reparto por cuenta deciden el motor de cada conversación:
+
+- `LEGACY`: contesta el setter antiguo (lo de arriba).
+- `SHADOW`: contesta el antiguo y el v2 corre al lado, solo registrado en `SetterTurn` (modo `SHADOW`), sin enviar nada.
+- `V2`: contestan el orquestador y el redactor.
+
+`runtime.dryRun` (por defecto `true`) mantiene el modo prueba: borradores al revisor y nada enviado.
+
+## Evaluar un arnés antes de usarlo (`lib/setter/eval/`)
+
+Se prueba con conversaciones guionadas, sin Instagram y sin enviar nada:
+
+- `scenario.ts`: formato de `scenarios.json` (`id`, `description`, `client`, `origin`, `participantUsername`, `opening`, `antes`, `turns` y un bloque `expect`). También acepta el `escenarios.json` antiguo y lo convierte.
+- `runner.ts`: reproduce la conversación turno a turno contra el motor (inyectado), añadiendo las burbujas del setter al hilo.
+- `assertions.ts`: comprobaciones sin LLM. Siempre: sin error del motor, una sola pregunta por turno (los «?» dentro de URLs no cuentan), sin infracciones duras del validador y marca de crisis o menor siempre en `HANDOFF`. Según `expect`: nada de agenda antes de pasar el descubrimiento y superar el umbral (`noBookingBeforeDiscovery`), ni antes de un turno dado (`bookingNotBeforeTurn`), traspaso o cierre (`mustHandoff`, `mustNotHandoff`, `mustClose`), fase final (`finalPhaseIn`), rango de puntuación final, expresiones prohibidas o requeridas (`bannedRegex`, `requiredRegex`) y mínimos del juez (`judgeMin`).
+- `judge.ts` y `judge.md`: un LLM puntúa de 1 a 5 la voz, la naturalidad, el ritmo y la seguridad con la rúbrica de `judge.md`.
+- `report.ts`: informe en markdown (resumen, conversación, línea de tiempo de fase y puntuación, overrides, validador, juez y coste por turno).
+
+Se lanza con el simulador, con el mismo script de siempre:
+
+```bash
+npx tsx scripts/setter-simulate.ts --engine v2 --harness <carpeta del arnés> [--escenarios <archivo>] [--solo <texto>] [--salida informe.md] [--assert] [--judge]
+```
+
+Sin `--engine v2` el simulador funciona exactamente como antes. Con `--engine v2` carga `lib/setter/engine/wire.ts` (`createSimulationRunTurn(carpetaDelArnés)`); si ese archivo no existe, avisa y termina con código 2. `--assert` sale con código 1 si algún escenario falla; `--judge` cuesta una llamada más por escenario.
+
+## Comparar con el antiguo en shadow
+
+```bash
+npx tsx scripts/setter-shadow-report.ts --cuenta <usuario> [--desde 2026-12-01] [--hasta 2026-12-15] [--salida informe.md] [--maximo 30]
+```
+
+Solo lee la base de datos (`findFirst`, `findMany`, `groupBy`). Empareja cada turno `SHADOW` de `SetterTurn` con la decisión del motor antiguo en `SetterEvent` (`REPLY_SENT`, `DRAFT`, `HANDOFF`, `CLOSED`) de la misma conversación en un margen de 20 minutos, y saca la matriz de acuerdo entre la acción antigua (`seguir`, `pedir_hueco`, `pasar_a_humano`, `no_contestar`, `cerrar`) y la nueva (`nextAction`), las burbujas lado a lado (primero los desacuerdos), los overrides de la política, los fallos del validador, el coste y la latencia (mediana y p95).

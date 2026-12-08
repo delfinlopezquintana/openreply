@@ -25,6 +25,18 @@
  * - The Anthropic key comes from ANTHROPIC_API_KEY or ~/.secrets/anthropic.env.
  *
  * Each reply costs a few cents.
+ *
+ * Setter v2 (harness-driven engine): the same script runs scenarios through the v2 engine.
+ *
+ *   npx tsx scripts/setter-simulate.ts --engine v2 --harness <carpeta del arnés del cliente> [--escenarios <escenarios.json>] [--salida <informe.md>] [--assert] [--judge]
+ *
+ * - --harness: the client's harness folder (harness.yaml + markdown). Without --escenarios, its scenarios.json.
+ * - --escenarios: v2 scenarios (array of {id, turns, expect…}) or the legacy format above.
+ * - --solo <texto>: only the scenarios whose id contains the text.
+ * - --assert: check each scenario's `expect` block (plus the always-on rules) and exit 1 if any scenario fails.
+ * - --judge: also score each conversation with the LLM judge (voice, naturalness, pacing, safety).
+ * - Needs lib/setter/engine/wire.ts (createSimulationRunTurn); without it the script prints a message and exits 2.
+ * - Without --engine v2, nothing above applies and the legacy simulator runs exactly as before.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -172,6 +184,7 @@ async function runConversation(
 }
 
 async function main() {
+  if (arg("engine") === "v2") return mainV2();
   const envFile = arg("env");
   const scenariosFile = arg("escenarios");
   const account = arg("cuenta");
@@ -225,6 +238,105 @@ async function main() {
   if (outFile) {
     writeFileSync(outFile, `${out.join("\n")}\n`, "utf8");
     console.log(`\nGuardado en ${outFile}`);
+  }
+}
+
+// ─── Setter v2 ───────────────────────────────────────────────────────────────
+
+/** What lib/setter/engine/wire.ts must export (written by the integrator). */
+interface SimulationWire {
+  createSimulationRunTurn: (harnessDir: string) => unknown;
+}
+
+const WIRE_MISSING_EXIT = 2;
+
+/** Dynamic import with a variable path: the target may not exist yet, so the type checker must not resolve it. */
+async function importOptional(relative: string): Promise<Record<string, unknown> | null> {
+  try {
+    return (await import(relative)) as Record<string, unknown>;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const code = (error as { code?: string } | null)?.code;
+    const notFound = code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND" || /Cannot find module|Failed to load url|Could not resolve/i.test(message);
+    if (notFound && message.replaceAll("\\", "/").includes(relative.replace(/^\.\.\//, ""))) return null;
+    throw error;
+  }
+}
+
+async function mainV2() {
+  const harnessArg = arg("harness");
+  if (!harnessArg) throw new Error("Uso: --engine v2 --harness <carpeta del arnés> [--escenarios <escenarios.json>] [--salida <informe.md>] [--assert] [--judge]");
+  const harnessDir = path.resolve(harnessArg);
+  if (!existsSync(path.join(harnessDir, "harness.yaml"))) throw new Error(`No encuentro harness.yaml en ${harnessDir}`);
+  const scenariosFile = arg("escenarios") ?? path.join(harnessDir, "scenarios.json");
+  if (!existsSync(scenariosFile)) throw new Error(`No encuentro los escenarios: ${scenariosFile}`);
+  loadLocalSecrets("anthropic");
+
+  const wire = (await importOptional("../lib/setter/engine/wire")) as SimulationWire | null;
+  if (!wire || typeof wire.createSimulationRunTurn !== "function") {
+    const why = wire
+      ? "lib/setter/engine/wire.ts existe pero no exporta createSimulationRunTurn(harnessDir)"
+      : "falta lib/setter/engine/wire.ts (debe exportar createSimulationRunTurn(harnessDir))";
+    console.error(
+      `El motor v2 todavía no está conectado al simulador: ${why}.
+` +
+        "Lo añade quien integra el motor. Mientras tanto, el simulador antiguo sigue funcionando sin --engine v2."
+    );
+    process.exit(WIRE_MISSING_EXIT);
+  }
+
+  const { parseScenarioFile } = await import("@/lib/setter/eval/scenario");
+  const { runScenarios } = await import("@/lib/setter/eval/runner");
+  const { renderReport } = await import("@/lib/setter/eval/report");
+  type RunTurnFn = import("@/lib/setter/eval/types").RunTurnFn;
+  type JudgeFn = import("@/lib/setter/eval/judge").JudgeFn;
+
+  const clientKey = path.basename(path.dirname(path.dirname(harnessDir)));
+  const scenarios = parseScenarioFile(JSON.parse(readFileSync(scenariosFile, "utf8")), { client: clientKey });
+  const only = arg("solo");
+  const selected = only ? scenarios.filter((s) => s.id.includes(only)) : scenarios;
+  if (selected.length === 0) throw new Error(`Ningún escenario${only ? ` con «${only}» en el id` : ""}`);
+
+  const runTurn = (await wire.createSimulationRunTurn(harnessDir)) as RunTurnFn;
+  const wantAssert = process.argv.includes("--assert");
+  const wantJudge = process.argv.includes("--judge");
+
+  let judge: JudgeFn | undefined;
+  let assertionContext: Parameters<typeof runScenarios>[1]["assertionContext"];
+  let costOf: Parameters<typeof runScenarios>[1]["costOf"];
+  const loadGlobal = await importOptional("../lib/setter/harness/load-global");
+  const resolver = await importOptional("../lib/setter/harness/resolve");
+  if (loadGlobal && resolver) {
+    // Effective harness: the thresholds for the assertions, the prices for the cost and the voice for the judge.
+    const layer = (loadGlobal.loadLayerFromDir as (dir: string) => unknown)(harnessDir);
+    const harness = (resolver.resolveHarness as (i: { client: unknown }) => import("@/lib/setter/harness/schema").EffectiveHarness)({ client: layer });
+    assertionContext = { bookingThreshold: harness.scoring.bookingThreshold, inboundBookingRequest: harness.scoring.inboundBookingRequest };
+    const usage = await importOptional("../lib/setter/engine/usage");
+    if (usage) costOf = (u) => (usage.estimateCostMicroUsd as (u: unknown, h: unknown) => number)(u, harness);
+    if (wantJudge) {
+      const adapter = await importOptional("../lib/setter/adapters/anthropic-llm");
+      if (!adapter) throw new Error("--judge necesita lib/setter/adapters/anthropic-llm.ts");
+      const { createJudge } = await import("@/lib/setter/eval/judge");
+      judge = createJudge({ llm: (adapter.createAnthropicLlm as () => import("@/lib/setter/ports/llm").LlmPort)(), harness, costOf });
+    }
+  } else if (wantJudge) {
+    throw new Error("--judge necesita el cargador y el resolutor del arnés (lib/setter/harness/load-global.ts y resolve.ts)");
+  }
+
+  console.error(`Simulación v2 · ${selected.length} escenario(s) · arnés ${harnessDir}${wantJudge ? " · con juez" : ""}`);
+  const results = await runScenarios(selected, { runTurn, judge, assertionContext, costOf, mode: "SHADOW" }, (r, i) => {
+    console.error(`  ${i + 1}/${selected.length} ${r.scenario.id}: ${r.passed ? "OK" : "FALLA"}`);
+  });
+  const report = renderReport(results, { subtitle: `motor v2 · ${clientKey}`, generatedAt: new Date() });
+  console.log(report);
+  const outFile = arg("salida");
+  if (outFile) {
+    writeFileSync(outFile, report, "utf8");
+    console.error(`Guardado en ${outFile}`);
+  }
+  if (wantAssert && results.some((r) => !r.passed)) {
+    console.error(`${results.filter((r) => !r.passed).length} escenario(s) fallan.`);
+    process.exit(1);
   }
 }
 
