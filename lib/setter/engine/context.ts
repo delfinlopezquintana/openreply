@@ -154,6 +154,17 @@ export function buildValidatorCtx(args: {
   };
 }
 
+/**
+ * First v2 turn of a conversation the account already had by hand: at least two account
+ * messages and one answer from the person before the message that triggers this turn.
+ */
+export function isTakeover(state: ConversationState, thread: ThreadMessage[]): boolean {
+  if (state.turns > 0) return false;
+  const pending = new Set(pendingInbound(thread).map((m) => m.id));
+  const before = thread.filter((m) => !pending.has(m.id));
+  return before.filter((m) => m.direction === "outgoing").length >= 2 && before.some((m) => m.direction === "incoming");
+}
+
 /** The questions the account already asked (outgoing messages, oldest first). */
 export function previousQuestions(thread: ThreadMessage[]): string[] {
   return thread

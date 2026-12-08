@@ -34,6 +34,7 @@ import {
   keepLockAlive,
   lastIncomingMessage,
   leadAskedForCall,
+  isTakeover,
   legacyPatchFor,
   needsWriting,
   normalizeFollowUp,
@@ -209,7 +210,13 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
   );
   recordUsage(env.usage, orchestrated.usage, deps, harness);
 
-  const policy = deps.applyPolicy({ decision: orchestrated.output, state, harness, leadAskedForCall: leadAskedForCall(inboundText) });
+  const policy = deps.applyPolicy({
+    decision: orchestrated.output,
+    state,
+    harness,
+    leadAskedForCall: leadAskedForCall(inboundText),
+    takeover: isTakeover(state, thread),
+  });
   const decision = normalizeFollowUp({
     decision: policy.decision,
     harness,

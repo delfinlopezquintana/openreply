@@ -19,7 +19,7 @@
  * known: then none of those gates applies, and the phase may jump to AGENDAR.
  */
 
-import { clampTransition, isPhaseActive, mainLineIndex } from "./phases";
+import { MAIN_LINE, clampTransition, isPhaseActive, mainLineIndex } from "./phases";
 import { computeScore, meetsBookingThreshold } from "./scoring";
 import { activeFacts, mergeCommitment, mergedBreakdown, mergedOfferFit, mergeFacts, resolveName } from "./state";
 import type { ConversationState, NextAction, OrchestratorDecision, PhaseId, WriterBrief } from "./types";
@@ -36,6 +36,11 @@ export interface PolicyInput {
   harness: EffectiveHarness;
   /** The lead asked for a call on their own in the last messages. */
   leadAskedForCall: boolean;
+  /**
+   * The setter takes over a conversation the account already had by hand (first v2 turn, earlier
+   * real exchange in the thread). The orchestrator's phase is then the starting point, not a jump.
+   */
+  takeover?: boolean;
 }
 
 export interface PolicyResult {
@@ -153,9 +158,13 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
   // 1. Score
   const score = computeScore(mergedBreakdown(state.scoreBreakdown, decision.scoreBreakdown), harness);
 
-  // 2. Phase clamp
+  // 2. Phase clamp (a takeover starts where the conversation already is)
   const wanted = decision.phase;
-  let phase = clampTransition(state.phase, wanted, harness);
+  const bootstrap = input.takeover === true && state.turns === 0 && isPhaseActive(wanted, harness);
+  let phase = bootstrap ? wanted : clampTransition(state.phase, wanted, harness);
+  if (bootstrap && wanted !== state.phase) {
+    overrides.push({ code: "takeover_bootstrap", detail: `Conversación ya empezada a mano: arranca en ${wanted}.` });
+  }
 
   // Facts as they will be after this turn
   const pains = activeFacts(mergeFacts(state.pains, decision.facts.pains)).length;
@@ -173,11 +182,13 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
   if (inboundException && wanted === "AGENDAR" && phase !== "AGENDAR" && isPhaseActive("AGENDAR", harness)) {
     phase = "AGENDAR";
     overrides.push({ code: "inbound_booking_exception", detail: `La persona pidió la llamada y hay un dolor conocido: se permite pasar de ${state.phase} a AGENDAR.` });
-  } else if (phase !== wanted) {
+  } else if (phase !== wanted && !bootstrap) {
     overrides.push({ code: "phase_clamped", detail: `Fase ${state.phase} → ${wanted} no es legal: se queda en ${phase}.` });
   }
 
-  const visited: PhaseId[] = [...state.phaseHistory.map((e) => e.phase), state.phase, phase];
+  // On a takeover, the main-line phases before the starting one were done by hand.
+  const handDone: PhaseId[] = bootstrap ? MAIN_LINE.filter((p) => mainLineIndex(p) < mainLineIndex(phase)) : [];
+  const visited: PhaseId[] = [...state.phaseHistory.map((e) => e.phase), state.phase, ...handDone, phase];
   const gate = evaluateBookingGate({ visited, pains, desires, score, commitment, harness });
   const bookingAllowed = inboundException || gate.ok;
   const gateDetail = gate.failures.join("; ");

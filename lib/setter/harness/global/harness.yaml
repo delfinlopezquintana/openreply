@@ -285,8 +285,8 @@ safety:
     es-ES: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
     es-419: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al número de emergencias de tu país. Y si necesitas hablar con alguien, busca la línea de ayuda de tu país: te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
   minorText:
-    es-ES: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"
-    es-419: "Gracias por escribir! Esto es para mayores de edad, cuídate mucho"
+    es-ES: "Gracias por contármelo y por la confianza. Lo que ofrezco por aquí es solo para mayores de edad, así que no te puedo acompañar en esto, pero lo que sientes importa: háblalo con alguien de confianza, en casa o en el instituto. Cuídate mucho."
+    es-419: "Gracias por contármelo y por la confianza. Lo que ofrezco por aquí es solo para mayores de edad, así que no te puedo acompañar en esto, pero lo que sientes importa: háblalo con alguien de confianza, en tu casa o en el colegio. Cuídate mucho."
   aiDisclosure:
     es-ES: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
     es-419: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
