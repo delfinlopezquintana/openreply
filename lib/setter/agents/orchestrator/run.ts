@@ -3,7 +3,8 @@
  * conversation and returns the decision plus the exact brief for the writer.
  */
 
-import { OrchestratorDecisionSchema, type OrchestratorDecision } from "../../core/types";
+import type { OrchestratorDecision } from "../../core/types";
+import { OrchestratorDecisionDtoSchema, decisionFromDto } from "./decision-dto";
 import type { Specialist } from "../types";
 import { buildOrchestratorSystem, buildOrchestratorUserTurn, type OrchestratorInput } from "./prompt";
 
@@ -19,9 +20,9 @@ export const orchestratorSpecialist: Specialist<OrchestratorInput, OrchestratorD
       maxTokens: m.maxTokens,
       system: buildOrchestratorSystem(ctx.harness, ctx.lessons),
       messages: [{ role: "user", content: buildOrchestratorUserTurn(input, ctx.harness) }],
-      schema: OrchestratorDecisionSchema,
+      schema: OrchestratorDecisionDtoSchema,
       schemaName: "orchestrator_decision",
     });
-    return { output: result.parsed, usage: [result.usage] };
+    return { output: decisionFromDto(result.parsed), usage: [result.usage] };
   },
 };

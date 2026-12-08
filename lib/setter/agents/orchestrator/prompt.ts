@@ -17,6 +17,8 @@ import type { CachedBlock } from "../../ports/llm";
 import type { ThreadMessage } from "../../thread";
 import { cachedBlock, formatLocalNow, joinSections, lastMessageAt, lastOf, redactLinks, renderThreadLines } from "../shared";
 
+import { DTO_FORMAT_NOTE } from "./decision-dto";
+
 export interface OrchestratorInput {
   state: ConversationState;
   /** Whole thread available to the engine, oldest first; the prompt keeps the last `runtime.historyWindow`. */
@@ -102,7 +104,7 @@ Un buen brief es corto, concreto y deja al redactor poca libertad en el contenid
 
 ## Formato
 
-Devuelve únicamente el JSON de la decisión. Cualquier campo sin valor va como null, [] o cadena vacía, nunca omitido. Escribe todos los textos en español de España.`;
+Devuelve únicamente el JSON de la decisión. Cualquier campo sin valor va como cadena vacía, 0 o [], nunca omitido. Escribe todos los textos en español de España.`;
 
 // ─── B2: client configuration rendering ──────────────────────────────────────
 
@@ -189,7 +191,7 @@ function renderClientConfig(h: EffectiveHarness): string {
 
 /** The three-block system prompt (B3 omitted when there are no lessons). */
 export function buildOrchestratorSystem(h: EffectiveHarness, lessons: string | null): CachedBlock[] {
-  const b1 = joinSections([h.texts.orchestrator, h.texts.safety, ORCHESTRATOR_OUTPUT_CONTRACT]);
+  const b1 = joinSections([h.texts.orchestrator, h.texts.safety, ORCHESTRATOR_OUTPUT_CONTRACT, DTO_FORMAT_NOTE]);
   const playbook = h.texts.playbook.trim() ? `## Playbook de la cuenta\n\n${h.texts.playbook.trim()}` : "";
   const knowledge = h.texts.knowledge.trim()
     ? `## Conocimiento del negocio\n\nLo que no esté aquí ni en la conversación no lo sabes: no lo inventes.\n\n${h.texts.knowledge.trim()}`

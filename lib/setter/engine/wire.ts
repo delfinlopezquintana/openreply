@@ -217,3 +217,11 @@ export function installSetterV2Runtime(env: EnvLike = process.env): boolean {
   console.log("[setter-v2] runtime registered");
   return true;
 }
+
+// ─── Simulation (eval runner) ────────────────────────────────────────────────
+
+/** Real pipeline + real models over in-memory ports, for `scripts/setter-simulate.ts --engine v2`. */
+export async function createSimulationRunTurn(harnessDir: string) {
+  const { createSimulationRunTurn: create } = await import("./simulation");
+  return create(harnessDir);
+}

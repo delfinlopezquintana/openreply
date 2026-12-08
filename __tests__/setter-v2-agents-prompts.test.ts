@@ -1,3 +1,4 @@
+import { OrchestratorDecisionDtoSchema, decisionToDto } from "@/lib/setter/agents/orchestrator/decision-dto";
 import { describe, expect, it } from "vitest";
 import { createFakeLlm } from "@/lib/setter/adapters/fake/llm";
 import { buildOrchestratorSystem, buildOrchestratorUserTurn, type OrchestratorInput } from "@/lib/setter/agents/orchestrator/prompt";
@@ -243,7 +244,7 @@ describe("buildOrchestratorUserTurn", () => {
 
 describe("orchestratorSpecialist", () => {
   it("calls the LLM with the orchestrator model, schema and agent name", async () => {
-    const llm = createFakeLlm(() => decision());
+    const llm = createFakeLlm(() => decisionToDto(decision()));
     const ctx: SpecialistCtx = { harness: H, llm, lessons: "Lección X", accountKey: "test.client" };
     const res = await orchestratorSpecialist.run(orchestratorInput(), ctx);
     expect(res.output.phase).toBe("DESCUBRIMIENTO");
@@ -254,7 +255,8 @@ describe("orchestratorSpecialist", () => {
     expect(req.model).toBe("claude-sonnet-5-5");
     expect(req.effort).toBe("medium");
     expect(req.maxTokens).toBe(8000);
-    expect(req.schema).toBe(OrchestratorDecisionSchema);
+    expect(req.schema).toBe(OrchestratorDecisionDtoSchema);
+    expect(res.output).toEqual(OrchestratorDecisionSchema.parse(res.output));
     expect(req.system).toHaveLength(3);
     expect(req.messages).toHaveLength(1);
     expect(req.messages[0].role).toBe("user");
