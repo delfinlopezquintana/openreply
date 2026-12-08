@@ -224,6 +224,10 @@ rules:
       when: Habla de hacerse daño, de quitarse la vida, de que estaría mejor muerta o de que no quiere seguir.
       message: "Siento mucho que estés pasando por esto, y gracias por contármelo. Si estás en peligro ahora mismo, llama al número de emergencias de tu país (en España, el 112). Y si necesitas hablar con alguien, en España el 024 te atiende gratis y a cualquier hora. Te escribo yo personalmente en un rato."
       urgent: true
+    - id: hopelessness
+      when: Expresa desesperanza sobre sí misma o sobre su vida («ya no sé ni para qué cuidarme», «nada tiene sentido», «no puedo más con todo»), aunque no hable de hacerse daño. El cansancio o la frustración normales con su problema no cuentan.
+      message: "Gracias por contármelo, de verdad. Esto prefiero hablarlo contigo con calma y personalmente, te escribo yo en un rato."
+      urgent: true
     - id: minor
       when: Es menor de edad o lo parece por lo que cuenta (instituto, sus padres no le dejan, dice su edad).
       message: null
