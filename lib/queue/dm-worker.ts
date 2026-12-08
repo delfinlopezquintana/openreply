@@ -30,6 +30,7 @@ import {
   type SetterReplyJob,
 } from "./client";
 import { processSetterReminder, processSetterReply, setterOwnsConversation } from "@/lib/setter/worker";
+import { dispatchSetterV2Job, isSetterV2JobName } from "@/lib/setter/engine/shadow";
 import { handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
 import { prisma } from "@/lib/db/client";
 import {
@@ -1671,6 +1672,10 @@ async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   }
   if (job.name === SETTER_REMINDER_JOB_NAME) {
     return processSetterReminder(job as Job<SetterReminderJob>);
+  }
+  // Setter v2 jobs (setter-shadow, setter-followup, setter-crm): no-ops unless SETTER_V2_ENABLED=true and a runtime is registered.
+  if (isSetterV2JobName(job.name)) {
+    return dispatchSetterV2Job(job);
   }
   return processComment(job as Job<ProcessCommentJob>);
 }

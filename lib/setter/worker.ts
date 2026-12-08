@@ -383,6 +383,8 @@ async function noticeAlreadySent(conversationId: string): Promise<boolean> {
 }
 
 export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void> {
+  // Setter v2 (flag SETTER_V2_ENABLED, off by default): conversations the router sends to the v2 engine are answered there.
+  if (process.env.SETTER_V2_ENABLED === "true" && (await (await import("./engine/shadow")).delegateReplyToV2(job))) return;
   const data = job.data;
   const found = await findSetterAccount(data.accountConnectionId);
   if (!found) return;
@@ -426,6 +428,13 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
 
   const incomingAt = lastIncomingAt(thread);
   if (!insideMessagingWindow(incomingAt, now)) return;
+
+  // Setter v2 shadow run beside this reply (flag SETTER_V2_ENABLED): queued only for SHADOW accounts, never affects legacy.
+  if (process.env.SETTER_V2_ENABLED === "true") {
+    await import("./engine/shadow")
+      .then((v2) => v2.shadowAfterLegacyReply({ accountConnectionId: account.id, instagramAccountId: account.instagramId, participantId: data.participantId, thread }))
+      .catch(() => undefined);
+  }
 
   const startedNow = decision.action === "reply" && decision.origin === "contact";
   if (!record) {
