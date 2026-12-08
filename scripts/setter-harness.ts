@@ -6,6 +6,7 @@
  *   npx tsx scripts/setter-harness.ts lint     --dir <clientDir>
  *   npx tsx scripts/setter-harness.ts diff     --dir <clientDir> --client <clientKey>      (reads the DB)
  *   npx tsx scripts/setter-harness.ts push     --dir <clientDir> [--dry] [--yes] [--notes "..."]
+ *   npx tsx scripts/setter-harness.ts engine   --account <usuario> [--client <clave>] [--engine LEGACY|SHADOW|V2] [--canary true|false] [--crm true|false] [--pin <n>|none] [--dry] [--yes]
  *   npx tsx scripts/setter-harness.ts lessons-export --account <instagramUsername>          (reads the DB)
  *
  * <clientDir> holds harness.yaml + markdown (see lib/setter/harness/load-global.ts). Pointing
@@ -302,7 +303,20 @@ interface HarnessVersionDb {
       Array<{ kind: string; text: string; reply: string | null; target: string | null; priority: number; createdAt: Date }>
     >;
   };
+  setterAccountSettings: {
+    findUnique(args: { where: { instagramAccountId: string } }): Promise<AccountSettingsView | null>;
+    upsert(args: { where: { instagramAccountId: string }; create: Record<string, unknown>; update: Record<string, unknown> }): Promise<AccountSettingsView>;
+  };
   $transaction<T>(fn: (tx: HarnessVersionDb) => Promise<T>): Promise<T>;
+}
+
+interface AccountSettingsView {
+  instagramAccountId: string;
+  clientKey: string;
+  engine: string;
+  pinnedHarnessVersion: number | null;
+  crmEnabled: boolean;
+  canaryNewConversations: boolean;
 }
 
 async function openDb(): Promise<HarnessVersionDb> {
@@ -375,7 +389,55 @@ async function cmdLessons(flags: Record<string, string | true>): Promise<number>
   return 0;
 }
 
-const USAGE = "Uso: setter-harness <validate|show|lint|diff|push|lessons-export> --dir <carpeta> [opciones]";
+/**
+ * `engine`: shows or changes which engine answers an account (SetterAccountSettings).
+ * Rollout: LEGACY → SHADOW (v2 runs beside legacy, sends nothing) → V2 (+ --canary true:
+ * only new conversations). Needs SETTER_V2_ENABLED=true in the worker to have any effect.
+ * Writes only with --yes; --dry (or no change flags) just prints.
+ */
+async function cmdEngine(flags: Record<string, string | true>): Promise<number> {
+  const username = requireFlag(flags, "account").replace(/^@/, "");
+  loadLocalSecrets("openreply");
+  console.log(`Base de datos: ${describeDatabaseHost(process.env.DATABASE_URL)}`);
+  const db = await openDb();
+  const account = await db.instagramAccount.findFirst({ where: { username: { equals: username, mode: "insensitive" } } });
+  if (!account) throw new Error(`No hay ninguna cuenta de Instagram @${username}.`);
+  const current = await db.setterAccountSettings.findUnique({ where: { instagramAccountId: account.id } });
+  console.log(`Ahora @${account.username}: ${current ? JSON.stringify({ ...current, instagramAccountId: undefined }) : "sin fila (LEGACY)"}`);
+
+  const bool = (v: string | true | undefined) => (v === undefined ? undefined : v === true || v === "true");
+  const engine = typeof flags.engine === "string" ? flags.engine.toUpperCase() : undefined;
+  if (engine && !["LEGACY", "SHADOW", "V2"].includes(engine)) throw new Error("--engine debe ser LEGACY, SHADOW o V2.");
+  const pin = flags.pin === "none" ? null : typeof flags.pin === "string" ? Number(flags.pin) : undefined;
+  if (pin !== undefined && pin !== null && !Number.isInteger(pin)) throw new Error("--pin debe ser un número de versión o none.");
+  const change: Record<string, unknown> = {};
+  if (engine) change.engine = engine;
+  if (typeof flags.client === "string") change.clientKey = flags.client;
+  if (pin !== undefined) change.pinnedHarnessVersion = pin;
+  const crm = bool(flags.crm);
+  if (crm !== undefined) change.crmEnabled = crm;
+  const canary = bool(flags.canary);
+  if (canary !== undefined) change.canaryNewConversations = canary;
+  if (Object.keys(change).length === 0) return 0;
+
+  const clientKey = (change.clientKey as string | undefined) ?? current?.clientKey;
+  if (!clientKey) throw new Error("La cuenta aún no tiene fila: indica --client <clave del arnés>.");
+  console.log(`Cambio: ${JSON.stringify(change)}`);
+  if (flags.dry) return 0;
+  if (!flags.yes) {
+    console.error("Me niego a escribir sin --yes. Usa --dry para ver el plan.");
+    return 2;
+  }
+  const saved = await db.setterAccountSettings.upsert({
+    where: { instagramAccountId: account.id },
+    create: { instagramAccountId: account.id, clientKey, ...change },
+    update: change,
+  });
+  console.log(`Guardado: ${JSON.stringify({ ...saved, instagramAccountId: undefined })}`);
+  return 0;
+}
+
+const USAGE = "Uso: setter-harness <validate|show|lint|diff|push|lessons-export|engine> --dir <carpeta> | --account <usuario> [opciones]";
 
 export async function main(argv: string[]): Promise<number> {
   const { command, flags } = parseArgs(argv);
@@ -387,6 +449,7 @@ export async function main(argv: string[]): Promise<number> {
       case "diff": return await cmdDiff(flags);
       case "push": return await cmdPush(flags);
       case "lessons-export": return await cmdLessons(flags);
+      case "engine": return await cmdEngine(flags);
       default:
         console.error(USAGE);
         return command ? 2 : 0;

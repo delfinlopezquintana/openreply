@@ -253,7 +253,7 @@ Un cliente nuevo no necesita código: una carpeta con estos archivos (plantilla 
 
 ## Quién contesta: `engine`
 
-`runtime.engine` del arnés y el reparto por cuenta deciden el motor de cada conversación:
+El motor de cada cuenta lo decide la fila `SetterAccountSettings` de la base de datos (no el YAML), y solo si el worker tiene `SETTER_V2_ENABLED=true`. Con el flag apagado, o sin fila, contesta siempre el antiguo:
 
 - `LEGACY`: contesta el setter antiguo (lo de arriba).
 - `SHADOW`: contesta el antiguo y el v2 corre al lado, solo registrado en `SetterTurn` (modo `SHADOW`), sin enviar nada.
@@ -286,3 +286,21 @@ npx tsx scripts/setter-shadow-report.ts --cuenta <usuario> [--desde 2026-12-01] 
 ```
 
 Solo lee la base de datos (`findFirst`, `findMany`, `groupBy`). Empareja cada turno `SHADOW` de `SetterTurn` con la decisión del motor antiguo en `SetterEvent` (`REPLY_SENT`, `DRAFT`, `HANDOFF`, `CLOSED`) de la misma conversación en un margen de 20 minutos, y saca la matriz de acuerdo entre la acción antigua (`seguir`, `pedir_hueco`, `pasar_a_humano`, `no_contestar`, `cerrar`) y la nueva (`nextAction`), las burbujas lado a lado (primero los desacuerdos), los overrides de la política, los fallos del validador, el coste y la latencia (mediana y p95).
+
+## Puesta en marcha del v2 (cuenta por cuenta)
+
+Todo es reversible sin desplegar: volver a `LEGACY` es un comando.
+
+1. **Desplegar** la rama con la migración `20261209120000_setter_v2` (solo añade tablas y columnas). Con `SETTER_V2_ENABLED` sin poner, nada cambia.
+2. **Publicar el arnés** del cliente: `npx tsx scripts/setter-harness.ts validate|show|push --dir <carpeta> [--dry] --yes`.
+3. **Shadow** (el antiguo sigue contestando; el v2 decide y escribe al lado, sin enviar):
+   - Railway (worker): `SETTER_V2_ENABLED=true` y reiniciar.
+   - `npx tsx scripts/setter-harness.ts engine --account <usuario> --client <clave> --engine SHADOW --yes`
+   - Cada día: `npx tsx scripts/setter-shadow-report.ts --cuenta <usuario> --desde <fecha>`.
+4. **Canary**: `--engine V2 --canary true`. Solo las conversaciones nuevas van al v2; las que ya estaban siguen con el antiguo.
+5. **Todo al v2**: `--canary false`. Una conversación que ya pasó por el v2 se queda en él; para volver todo al antiguo, `SETTER_V2_ENABLED=false`.
+6. **Vuelta atrás**: `--engine LEGACY` (cuenta) o `SETTER_V2_ENABLED=false` (todo). Una versión mala del arnés: `--pin <versión anterior>`.
+
+El CRM (webhook firmado hacia n8n/Twenty) va aparte y apagado: `crm.enabled`, `url` y `secretEnv` en el arnés, el secreto en Railway y `--crm true`. Detalles en `docs/setter-crm.md`.
+
+Claves de Anthropic: igual que el antiguo, `ANTHROPIC_API_KEY__<CUENTA>` si el cliente paga su uso, si no la general.
