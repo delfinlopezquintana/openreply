@@ -45,6 +45,17 @@ export function isOwnerTyped(message: ThreadMessage, state: Pick<SetterState, "s
 }
 
 /**
+ * An outgoing message with no text whose attachments are all "template":
+ * buttons or cards another automation sent (ManyChat, before OpenReply). Zernio
+ * leaves sentVia empty for those because it did not send them, but nobody
+ * typed them by hand.
+ */
+export function isAutomatedTemplate(message: ThreadMessage): boolean {
+  const types = message.attachmentTypes ?? [];
+  return message.direction === "outgoing" && !message.text && types.length > 0 && types.every((t) => t === "template");
+}
+
+/**
  * Whether a message carries words: at least one letter or digit once emojis
  * are gone. Emojis, punctuation and spaces alone ("👍", "❤️🔥", "!!") do not.
  */
@@ -128,7 +139,10 @@ export function decide({
     if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase)) {
       if (!takeNewConversations) return { action: "ignore", reason: "no_template" };
       // Someone already talks to this person by hand: not a new conversation.
-      if (thread.some((m) => isOwnerTyped(m, null))) return { action: "ignore", reason: "owner_typed_before" };
+      // Old automation templates (ManyChat buttons) are not someone typing.
+      if (thread.some((m) => isOwnerTyped(m, null) && !isAutomatedTemplate(m))) {
+        return { action: "ignore", reason: "owner_typed_before" };
+      }
       origin = "contact";
     }
   } else {

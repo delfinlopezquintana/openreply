@@ -15,6 +15,7 @@ import { fetchThread, type ThreadMessage } from "./thread";
 import {
   decide,
   insideMessagingWindow,
+  isAutomatedTemplate,
   isOwnerTyped,
   isSetterMessage,
   lastIncomingAt,
@@ -93,7 +94,7 @@ async function loadAccount(accountConnectionId: string) {
 function startedByContact(record: SetterConversationRow, config: SetterConfig, thread: ThreadMessage[]): boolean {
   if (record.sourceAutomationId || !config.takeNewConversations) return false;
   const takenAt = record.createdAt.getTime();
-  return !thread.some((m) => m.createdAt.getTime() <= takenAt && isOwnerTyped(m, record));
+  return !thread.some((m) => m.createdAt.getTime() <= takenAt && isOwnerTyped(m, record) && !isAutomatedTemplate(m));
 }
 
 /**

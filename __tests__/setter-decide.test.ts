@@ -260,6 +260,41 @@ describe("transcript of a handed-over conversation", () => {
   });
 });
 
+describe("setter thread: what Zernio says about each message", () => {
+  it("keeps attachment types, story replies and story mentions", () => {
+    const [reply, card, mention, plain] = normalizeThread([
+      { id: "a", direction: "incoming", message: "😍", createdAt: "2026-12-05T11:46:00Z", storyReply: { storyId: "1", storyUrl: "https://x" } },
+      { id: "b", direction: "outgoing", message: "", createdAt: "2026-12-05T11:47:00Z", attachments: [{ type: "template", payload: {} }] },
+      { id: "c", direction: "incoming", message: "", createdAt: "2026-12-05T11:48:00Z", isStoryMention: true, attachments: [{ payload: {} }] },
+      { id: "d", direction: "incoming", message: "hola", createdAt: "2026-12-05T11:49:00Z", storyReply: null, isStoryMention: false },
+    ]);
+    expect(reply).toMatchObject({ storyReply: true, hasAttachments: false });
+    expect(reply.attachmentTypes).toBeUndefined();
+    expect(card).toMatchObject({ attachmentTypes: ["template"], hasAttachments: true });
+    expect(mention).toMatchObject({ storyMention: true, attachmentTypes: [""] });
+    expect(plain.storyReply).toBeUndefined();
+    expect(plain.storyMention).toBeUndefined();
+  });
+
+  it("tells the model about story replies and old automation buttons", () => {
+    const thread = [
+      msg("outgoing", "", 600, { attachmentTypes: ["template"], hasAttachments: true }),
+      msg("incoming", "😍", 300, { storyReply: true }),
+      msg("incoming", "", 200, { storyReply: true }),
+      msg("incoming", "", 100, { storyMention: true, hasAttachments: true }),
+      msg("incoming", "¿cómo empiezo?", 5),
+    ];
+    const handover = { keywords: [], state: { sentMessageIds: [], sentTexts: [] }, source: "contact" as const };
+    const text = renderTranscript({ thread, now, ownerName: "Nahum", contactLabel: "Persona", handover });
+    expect(text).toContain("Nahum (hace 10 h): [mensaje automático con botones, de una herramienta anterior]");
+    expect(text).not.toContain("(a mano)");
+    expect(text).toContain("Persona (hace 5 h): [respuesta a una historia tuya] 😍");
+    expect(text).toContain("[respuesta a una historia tuya] (sin texto)");
+    expect(text).toContain("[te ha mencionado en su historia]");
+    expect(text).toContain("Persona (hace 5 min): ¿cómo empiezo?");
+  });
+});
+
 describe("setter taking new conversations (SETTER_TAKE_NEW_CONVERSATIONS)", () => {
   const fresh = { ...base, templatePhrase: "", takeNewConversations: true };
 
@@ -287,6 +322,29 @@ describe("setter taking new conversations (SETTER_TAKE_NEW_CONVERSATIONS)", () =
       msg("incoming", "gracias! ¿sirve si tengo hipotiroidismo?", 5),
     ];
     expect(decide({ ...fresh, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact" });
+  });
+
+  it("does not count old automation buttons (ManyChat templates) as typed by hand", () => {
+    // The real thread that went unanswered: story replies, ManyChat button cards
+    // (outgoing, no text, sentVia empty), OpenReply campaigns, then a question.
+    const template = { attachmentTypes: ["template"], hasAttachments: true };
+    const thread = [
+      msg("incoming", "", 40_000, { storyReply: true }),
+      msg("outgoing", "", 39_999, template),
+      msg("incoming", "", 20_000, { attachmentTypes: ["video"], hasAttachments: true }),
+      msg("outgoing", "¡Hola! Aquí tienes el protocolo", 10_000, { sentVia: "api" }),
+      msg("incoming", "😍", 5_000, { storyReply: true }),
+      msg("incoming", "Hola Nahum llevo días sintiéndome hinchado y con reflujo", 5),
+    ];
+    expect(decide({ ...fresh, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact" });
+    // A photo or a voice note sent by hand from the account still counts.
+    for (const types of [["image"], ["audio"], ["template", "image"]]) {
+      const handSent = [msg("outgoing", "", 600, { attachmentTypes: types, hasAttachments: true }), msg("incoming", "¿cómo funciona tu programa?", 5)];
+      expect(decide({ ...fresh, state: null, thread: handSent })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+    }
+    // A template that carries text is not this case either.
+    const withText = [msg("outgoing", "hola guapa", 600, { attachmentTypes: ["template"], hasAttachments: true }), msg("incoming", "info", 5)];
+    expect(decide({ ...fresh, state: null, thread: withText })).toEqual({ action: "ignore", reason: "owner_typed_before" });
   });
 
   it("lets the campaign answer first: its guide is the newest message", () => {

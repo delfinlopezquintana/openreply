@@ -4,7 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { SetterConfig } from "./config";
 import type { ThreadMessage } from "./thread";
-import { isSetterMessage, type SetterState } from "./decide";
+import { isAutomatedTemplate, isSetterMessage, type SetterState } from "./decide";
 import { lessonsBlock, type SetterLessonText } from "./lessons";
 
 export const SetterReplySchema = z.object({
@@ -48,7 +48,16 @@ export interface SetterHandover {
 
 /** Outgoing messages typed in the app by the owner (not by a campaign or the setter). */
 function typedByOwner(message: ThreadMessage, handover: SetterHandover): boolean {
-  return message.direction === "outgoing" && !message.sentVia && !isSetterMessage(message, handover.state);
+  return message.direction === "outgoing" && !message.sentVia && !isAutomatedTemplate(message) && !isSetterMessage(message, handover.state);
+}
+
+/** What a message says in the transcript, with the context Zernio gives (a story reply, old automation buttons). */
+function messageBody(m: ThreadMessage): string {
+  if (isAutomatedTemplate(m)) return "[mensaje automático con botones, de una herramienta anterior]";
+  const body = m.text || (m.hasAttachments ? "[audio, foto o archivo sin texto]" : "[mensaje vacío]");
+  if (m.direction === "incoming" && m.storyReply) return `[respuesta a una historia tuya] ${m.text || "(sin texto)"}`;
+  if (m.direction === "incoming" && m.storyMention) return `[te ha mencionado en su historia] ${m.text}`.trim();
+  return body;
 }
 
 /** Outgoing messages a campaign sent on its own (a guide asked for with a word): not the setter's, not a dry-run draft. */
@@ -69,7 +78,7 @@ function originLines(owner: string, contact: string, handover?: SetterHandover):
     return `La conversación te llega como transcripción. «${owner}» son los mensajes de la cuenta: el primero se escribió a mano y los siguientes los escribiste tú. «${contact}» es la persona con la que hablas.`;
   }
   if (handover.source === "contact") {
-    return `La conversación te llega como transcripción. La empezó la persona por su cuenta, con un mensaje directo o respondiendo a una historia de la cuenta: nadie le escribió primero, ni ${owner} ni una campaña. Si su primer mensaje parece responder a algo que no ves, seguramente es una historia: no hagas como si supieras qué decía. Los mensajes de «${owner} (automático)» los mandó una campaña automática como respuesta a lo que escribió (por ejemplo, un enlace que pidió con una palabra). Los demás mensajes de «${owner}» los escribiste tú. «${contact}» es la persona con la que hablas.`;
+    return `La conversación te llega como transcripción. La empezó la persona por su cuenta, con un mensaje directo o respondiendo a una historia de la cuenta: nadie le escribió primero a mano. Los mensajes marcados «[respuesta a una historia tuya]» responden a una historia de la cuenta que tú no ves: no hagas como si supieras qué decía. Si un mensaje parece responder a algo que no ves, seguramente también es una historia. Los mensajes de «${owner} (automático)» los mandó una campaña automática como respuesta a lo que escribió (por ejemplo, un enlace que pidió con una palabra). Los demás mensajes de «${owner}» los escribiste tú. «${contact}» es la persona con la que hablas.`;
   }
   const words = handover.keywords.length ? handover.keywords.map((k) => `«${k}»`).join(" o ") : "la palabra de una campaña";
   return `La conversación te llega como transcripción. Empezó con una campaña automática: la persona escribió ${words} en un comentario o por mensaje directo, y la campaña le mandó el mensaje de «${owner}» que va justo antes de su respuesta. Los mensajes de «${owner}» que vienen después los escribiste tú. Los marcados «${owner} (a mano)» los escribió ${owner} en persona antes de que te pasaran la conversación. «${contact}» es la persona con la que hablas.`;
@@ -184,8 +193,7 @@ export function renderTranscript({
             ? `${ownerName} (automático)`
             : ownerName
         : contactLabel;
-    const body = m.text || (m.hasAttachments ? "[audio, foto o archivo sin texto]" : "[mensaje vacío]");
-    return `${who} (${ago(m.createdAt, now)}): ${body}`;
+    return `${who} (${ago(m.createdAt, now)}): ${messageBody(m)}`;
   });
   const name = participantName ? `Su usuario de Instagram es @${participantName}.\n` : "";
   return `${name}Conversación hasta ahora, de la más antigua a la más reciente:\n\n${lines.join("\n\n")}\n\nEscribe tu siguiente respuesta.`;

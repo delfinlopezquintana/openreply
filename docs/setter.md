@@ -126,14 +126,16 @@ La coge cuando le toca contestar (60 s después de su último mensaje) y se cump
 
 - No hay `SetterConversation` para esa persona.
 - El último mensaje es suyo.
-- Nadie ha escrito a mano desde la cuenta en esa conversación. Los mensajes automáticos de una campaña (la guía de una palabra clave, por ejemplo) sí pueden estar. Una conversación sin ningún mensaje de la cuenta, también.
+- Nadie ha escrito a mano desde la cuenta en esa conversación. Los mensajes automáticos de una campaña (la guía de una palabra clave, por ejemplo) sí pueden estar. Una conversación sin ningún mensaje de la cuenta, también. Y también las tarjetas con botones de otra herramienta anterior, como ManyChat: Zernio las trae sin `sentVia` porque no las mandó él, pero son mensajes salientes sin texto y con todos los adjuntos de tipo `template`, y no cuentan como escritos a mano (`isAutomatedTemplate`). Una foto o un audio mandado a mano sin texto sí cuenta.
 - Lo que ha escrito desde el último mensaje de la cuenta lleva palabras: al menos una letra o un número. Solo emojis, signos, un audio o una foto no bastan, y la conversación se deja como está (no pasa a un humano).
 
 Cuando no la coge, `decide` da uno de estos motivos: `no_template` (modo apagado), `owner_typed_before` (alguien escribió a mano) o `no_text` (sin palabras). Como aún no hay conversación del setter, no quedan en `SetterEvent`.
 
 Cuando la coge, se crea la `SetterConversation` igual que con la plantilla, sin `sourceAutomationId`, y su etapa `OPEN` queda con el motivo «la empezó la persona». No hay campo nuevo en la base de datos: que la empezó la persona se deduce de la conversación. No viene de una campaña, la cuenta tiene el modo encendido y no hay nada escrito a mano antes de que la cogiera el setter. Con la plantilla siempre lo hay.
 
-A Claude se le dice que la conversación la empezó la persona, con un DM o respondiendo a una historia, y que nadie le escribió primero. Los mensajes automáticos de una campaña salen marcados «(automático)», para que no crea que los escribió él. Zernio no dice si un mensaje es una respuesta a una historia (ni el webhook ni el historial lo traen), así que a Claude se le avisa de que, si el primer mensaje parece responder a algo que no ve, seguramente es una historia.
+A Claude se le dice que la conversación la empezó la persona, con un DM o respondiendo a una historia, y que nadie le escribió primero. Los mensajes automáticos de una campaña salen marcados «(automático)», para que no crea que los escribió él.
+
+El historial de Zernio trae `storyReply` (con el id y el enlace de la historia) cuando un mensaje responde a una historia, e `isStoryMention` cuando la persona menciona a la cuenta en la suya (`lib/setter/thread.ts`). En la transcripción salen como «[respuesta a una historia tuya] …» y «[te ha mencionado en su historia]». Claude no ve la historia, y se le dice que no haga como si supiera qué decía. Las tarjetas con botones de otra herramienta salen como «[mensaje automático con botones, de una herramienta anterior]», nunca como «(a mano)». Esto vale para todas las cuentas: solo cambia lo que lee Claude.
 
 Con las campañas por palabra clave:
 

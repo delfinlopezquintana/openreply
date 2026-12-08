@@ -10,6 +10,12 @@ export interface ThreadMessage {
   /** Null for messages typed in the Instagram app; set for API/automation sends. */
   sentVia: string | null;
   hasAttachments: boolean;
+  /** Zernio's attachment types ("image", "video", "share", "template"…), when it sends them. */
+  attachmentTypes?: string[];
+  /** An incoming reply to one of the account's stories (Zernio's storyReply). */
+  storyReply?: boolean;
+  /** The person mentioned the account in a story (Zernio's isStoryMention). */
+  storyMention?: boolean;
 }
 
 interface RawZernioMessage {
@@ -22,6 +28,13 @@ interface RawZernioMessage {
   sentVia?: string | null;
   attachments?: unknown[] | null;
   isDeleted?: boolean;
+  storyReply?: { storyId?: string; storyUrl?: string } | null;
+  isStoryMention?: boolean | null;
+}
+
+function attachmentType(attachment: unknown): string {
+  const type = attachment && typeof attachment === "object" ? (attachment as { type?: unknown }).type : undefined;
+  return typeof type === "string" ? type : "";
 }
 
 export function normalizeThread(raw: RawZernioMessage[]): ThreadMessage[] {
@@ -34,6 +47,9 @@ export function normalizeThread(raw: RawZernioMessage[]): ThreadMessage[] {
       createdAt: new Date(m.createdAt ?? m.sentAt ?? 0),
       sentVia: m.sentVia ?? null,
       hasAttachments: Array.isArray(m.attachments) && m.attachments.length > 0,
+      ...(Array.isArray(m.attachments) && m.attachments.length ? { attachmentTypes: m.attachments.map(attachmentType) } : {}),
+      ...(m.storyReply ? { storyReply: true } : {}),
+      ...(m.isStoryMention ? { storyMention: true } : {}),
     }))
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 }
