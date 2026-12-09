@@ -73,7 +73,7 @@ Estos principios mandan sobre todo lo demás cuando decides y cuando preparas el
   - SCHEDULE_FOLLOWUP: la persona dice que lo pensará, o la conversación se queda en un punto en el que lo natural es retomarla más tarde. Además del brief de ahora, rellena followUp con las horas de espera y el brief del recordatorio: breve, sin presión y sin repetir lo ya dicho.
 - specialist: null salvo que la configuración de la cuenta nombre un especialista para este caso.
 - brief: ver la sección siguiente. Es obligatorio salvo con NO_REPLY (y con HANDOFF o CLOSE cuando no hay mensaje que enviar).
-- booking: solo con REQUEST_SLOT; si no, null. followUp: solo con SCHEDULE_FOLLOWUP; si no, null.
+- booking: solo con REQUEST_SLOT; si no, null. followUp: con SCHEDULE_FOLLOWUP o con SEND_BOOKING_LINK (un recordatorio por si, tras recibir el enlace, la persona no vuelve a escribir); si no, null.
 - ownerNotice: algo que la persona que lleva la cuenta debe saber aunque sigas tú (p. ej. que toma medicación). Cada aviso le llega por correo: nada de resúmenes ni de datos corrientes, y no repitas uno que ya diste. Si no hay nada, null.
 - reason: una frase corta para quien revisa: por qué esta acción.
 - rollingSummary: el resumen de TODA la conversación hasta ahora, de unas 150 palabras como máximo, en el que se puede apoyar el próximo turno sin releerla entera: quién es, qué le pasa, qué quiere, qué se ha dicho de la oferta, objeciones y en qué punto estáis. Sustituye al anterior: conserva lo importante de él.
@@ -185,10 +185,48 @@ function renderLinks(h: EffectiveHarness): string {
   return `## Enlaces disponibles\n\nEn el brief solo se nombran estos marcadores, sin URL: el sistema pone la dirección real.\n\n${lines.join("\n")}`;
 }
 
+/** Categories the orchestrator may tag (offerInterest is decided through offerFit, never tagged). */
+export function taggableCategories(h: EffectiveHarness): Array<[string, string[]]> {
+  return Object.entries(h.crm.fieldPolicy.categories).filter(([key, values]) => key !== "offerInterest" && values.length > 0);
+}
+
+function renderCrm(h: EffectiveHarness): string {
+  const categories = taggableCategories(h);
+  const waitlist = h.crm.enabled && h.crm.events.includes("lead.waitlist_joined");
+  if (categories.length === 0 && !waitlist) return "";
+  const lines: string[] = ["## Etiquetas del CRM y lista de espera"];
+  if (categories.length > 0) {
+    const items = categories.map(([key, values]) => {
+      const hint = h.crm.categoryHints[key];
+      return `- ${key}${hint ? ` (${hint})` : ""}: ${values.join(" | ")}`;
+    });
+    lines.push(
+      `En categoryTags pones [{key, value}] con lo que la persona ha contado y encaja con estas etiquetas. Solo existen estas claves y estos valores; cualquier otro se descarta:\n${items.join("\n")}`
+    );
+    lines.push(
+      [
+        "Reglas de las etiquetas:",
+        "- Etiqueta solo lo que ella ha dicho de forma explícita, y solo lo nuevo; [] si no hay nada nuevo. Una clave ya etiquetada solo se repite si cambia.",
+        "- Nunca etiquetes salud, cuerpo, peso, medicación ni nada íntimo, aunque lo cuente. Si no encaja con un valor de la lista, no se etiqueta.",
+      ].join("\n")
+    );
+  }
+  if (waitlist) {
+    lines.push(
+      [
+        "Lista de espera:",
+        "- waitlistConsent es true solo cuando la persona ha dicho con claridad que sí a apuntarse a la lista de espera o a que la contacten por correo o WhatsApp sobre el programa. Un «puede ser», un «ya veré» o su silencio no cuentan. Una vez dado, se mantiene en true.",
+        "- El correo y el teléfono que escriba los guarda el sistema solo: no los copies en facts, en el brief ni en rollingSummary.",
+      ].join("\n")
+    );
+  }
+  return lines.join("\n\n");
+}
+
 function renderClientConfig(h: EffectiveHarness): string {
   const c = h.client;
   const intro = `# Configuración de esta cuenta\n\nCuenta de ${c.ownerName}. En la transcripción, «${c.ownerName}» son los mensajes de la cuenta y «${c.contactLabel}» los de la persona con la que se habla. Zona horaria de la cuenta: ${c.timeZone}.`;
-  return joinSections([intro, renderPhases(h), renderScoring(h), renderOffers(h), renderRules(h), renderLinks(h)]);
+  return joinSections([intro, renderPhases(h), renderScoring(h), renderOffers(h), renderRules(h), renderLinks(h), renderCrm(h)]);
 }
 
 /** The three-block system prompt (B3 omitted when there are no lessons). */
@@ -222,6 +260,17 @@ function renderState(state: ConversationState): string {
     followUp: state.followUp,
     rollingSummary: state.rollingSummary,
     turns: state.turns,
+    // Only what the model needs to avoid repeating itself; the contact itself never goes into a prompt.
+    ...(Object.keys(state.categories).length > 0 || state.waitlist?.consentAt || state.contact?.email || state.contact?.phone
+      ? {
+          crm: {
+            categories: state.categories,
+            waitlistConsent: Boolean(state.waitlist?.consentAt),
+            emailCollected: Boolean(state.contact?.email),
+            phoneCollected: Boolean(state.contact?.phone),
+          },
+        }
+      : {}),
   });
 }
 

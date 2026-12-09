@@ -80,7 +80,31 @@ function json(value: unknown): Prisma.InputJsonValue {
 
 type StateRow = Awaited<ReturnType<StoreTx["setterConversationState"]["findUnique"]>> & {};
 
+/**
+ * `contact` and `waitlist` have no columns of their own: they live in the `categories` JSON column, under
+ * this reserved key, so no migration is needed. Category ids can never be this key (it is stripped on read
+ * and a category value is always a string). Nothing else reads that column.
+ */
+export const EXTRAS_KEY = "__setter";
+
+/** Splits the stored `categories` JSON into the plain categories and the packed contact / waitlist. */
+export function unpackCategories(raw: unknown): { categories: Record<string, string>; contact?: unknown; waitlist?: unknown } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { categories: {} };
+  const { [EXTRAS_KEY]: extras, ...rest } = raw as Record<string, unknown>;
+  const categories = Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+  const packed = extras && typeof extras === "object" && !Array.isArray(extras) ? (extras as { contact?: unknown; waitlist?: unknown }) : {};
+  return { categories, contact: packed.contact, waitlist: packed.waitlist };
+}
+
+/** Inverse of `unpackCategories`: the value of the `categories` column. */
+export function packCategories(state: ConversationState): Record<string, unknown> {
+  const hasExtras = Boolean(state.contact?.email || state.contact?.phone || state.waitlist?.consentAt);
+  if (!hasExtras) return { ...state.categories };
+  return { ...state.categories, [EXTRAS_KEY]: { contact: state.contact, waitlist: state.waitlist } };
+}
+
 export function rowToState(row: StateRow): ConversationState {
+  const packed = unpackCategories(row.categories);
   return ConversationStateSchema.parse({
     conversationId: row.conversationId,
     engine: row.engine,
@@ -99,7 +123,9 @@ export function rowToState(row: StateRow): ConversationState {
     rollingSummary: row.rollingSummary,
     summaryThroughMessageId: row.summaryThroughMessageId,
     sensitiveFlags: row.sensitiveFlags,
-    categories: row.categories,
+    categories: packed.categories,
+    contact: packed.contact,
+    waitlist: packed.waitlist,
     turns: row.turns,
     version: row.version,
   });
@@ -124,7 +150,7 @@ function stateColumns(state: ConversationState, dbNull: DbNull) {
     rollingSummary: state.rollingSummary,
     summaryThroughMessageId: state.summaryThroughMessageId,
     sensitiveFlags: state.sensitiveFlags,
-    categories: json(state.categories),
+    categories: json(packCategories(state)),
     turns: state.turns,
   };
 }

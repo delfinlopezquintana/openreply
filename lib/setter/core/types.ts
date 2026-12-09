@@ -226,6 +226,13 @@ export const OrchestratorDecisionSchema = z.object({
     .describe("Resumen actualizado de toda la conversación hasta ahora (máx. unas 150 palabras), para el próximo turno. Sustituye al anterior."),
   /** With HANDOFF: the harness rule (rules.handoff[].id) that applies; its fixed message, if any, is sent verbatim. */
   handoffRuleId: z.string().nullable().optional(),
+  /**
+   * true only when the person has clearly said yes (now or earlier) to joining the waitlist / being
+   * contacted by e-mail or WhatsApp about the program. Absent = false. Sticky once stored in the state.
+   */
+  waitlistConsent: z.boolean().optional(),
+  /** CRM categories taken only from the harness's allowed keys and values; the reducer drops anything else. Absent = none. */
+  categoryTags: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
 });
 export type OrchestratorDecision = z.infer<typeof OrchestratorDecisionSchema>;
 
@@ -272,6 +279,10 @@ export const ConversationStateSchema = z.object({
   sensitiveFlags: z.array(z.string()),
   /** CRM categories the orchestrator tagged the lead with (category -> value). */
   categories: z.record(z.string(), z.string()),
+  /** What the lead wrote down (latest value wins). Only leaves towards a CRM with `waitlist.consentAt` set and the field policy's say-so. */
+  contact: z.object({ email: z.string().nullable(), phone: z.string().nullable() }).default({ email: null, phone: null }),
+  /** ISO timestamp of the first clear yes to the waitlist; null while there is none. */
+  waitlist: z.object({ consentAt: z.string().nullable() }).default({ consentAt: null }),
   turns: z.number(),
   /** Optimistic-lock counter; the store increments it on every write. */
   version: z.number(),
@@ -298,6 +309,8 @@ export function initialConversationState(conversationId: string, engine: EngineK
     summaryThroughMessageId: null,
     sensitiveFlags: [],
     categories: {},
+    contact: { email: null, phone: null },
+    waitlist: { consentAt: null },
     turns: 0,
     version: 0,
   };
@@ -314,6 +327,8 @@ export const FieldPolicyFieldSchema = z.enum([
   "turns",
   "lastActivityAt",
   "callBooked",
+  "contact",
+  "waitlist",
 ]);
 export type FieldPolicyField = z.infer<typeof FieldPolicyFieldSchema>;
 
@@ -330,6 +345,8 @@ export const CrmEventTypeSchema = z.enum([
   "lead.phase_changed",
   "lead.score_changed",
   "lead.stage_changed",
+  "lead.waitlist_joined",
+  "lead.updated",
 ]);
 export type CrmEventType = z.infer<typeof CrmEventTypeSchema>;
 export const CRM_EVENT_TYPES = CrmEventTypeSchema.options;
@@ -355,6 +372,17 @@ export const CrmEventSchema = z
         phase: z.string().optional(),
         score: z.number().nullable().optional(),
         categories: z.record(z.string(), z.string()),
+        /** Only with explicit consent (`consentAt`) and when the field policy allows `contact`. */
+        contact: z
+          .object({
+            email: z.string().optional(),
+            phone: z.string().optional(),
+            consentAt: z.string(),
+          })
+          .strict()
+          .optional(),
+        /** true only when the lead consented to the waitlist and the field policy allows `waitlist`. */
+        waitlist: z.boolean().optional(),
       })
       .strict(),
     previous: z

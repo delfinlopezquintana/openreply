@@ -234,7 +234,7 @@ describe("harness schemas", () => {
       rules: { never: [], handoff: [], close: [], objections: [] },
       safety: { crisisLines: { "es-ES": "024" }, minorText: {}, aiDisclosure: {}, crisisKeywords: {}, minorKeywords: {} },
       texts: { orchestrator: "", writer: "", safety: "", playbook: "", voice: "", knowledge: "", examples: [] },
-      crm: { enabled: false, url: null, secretEnv: null, events: [], fieldPolicy: { allow: [], categories: {}, deny: [] } },
+      crm: { enabled: false, provider: "webhook", url: null, secretEnv: null, airtable: null, categoryHints: {}, events: [], fieldPolicy: { allow: [], categories: {}, deny: [] } },
       locks: [],
       hash: "a".repeat(64),
       sources: [{ layer: "global", name: "global", version: null, hash: "b".repeat(64) }],

@@ -19,6 +19,14 @@
  *                       OR it crossed the booking threshold (`ctx.threshold`, strictly
  *                       greater counts as above), OR it went from/to null.
  *  - lead.stage_changed ctx.stageBefore !== ctx.stageAfter.
+ *  - lead.waitlist_joined the first turn in which the lead has consented to the waitlist
+ *                       (`waitlist.consentAt`) AND left an e-mail or a phone, and that was not
+ *                       already the case before the turn.
+ *  - lead.updated       her categories, contact or waitlist consent changed and no other event
+ *                       fires this turn (so a turn never produces two events about one change).
+ *
+ * The snapshot only carries `contact` (with its `consentAt`) and `waitlist: true` once the
+ * consent exists: contact without consent is never put in an event, even unprojected.
  */
 
 import { CrmEventSchema, type ConversationState, type CrmEvent, type CrmEventType } from "../core/types";
@@ -39,6 +47,11 @@ export interface CrmDiffContext {
   newId: () => string;
   /** Booking threshold of the harness; when given, crossing it counts as a score change. */
   threshold?: number;
+  /**
+   * Event types the client's CRM actually receives (`harness.crm.events`). `lead.updated` is only held back by
+   * events in this list; without it every event counts, as if all were enabled.
+   */
+  enabledEvents?: readonly CrmEventType[];
 }
 
 type Score = number | null;
@@ -66,6 +79,33 @@ function leadCategories(next: ConversationState): Record<string, string> {
   return out;
 }
 
+/** `contact` + `waitlist` of the lead snapshot: nothing at all without the waitlist consent. */
+function consentSnapshot(state: ConversationState): Pick<CrmEvent["lead"], "contact" | "waitlist"> {
+  const consentAt = state.waitlist?.consentAt ?? null;
+  if (!consentAt) return {};
+  const email = state.contact?.email ?? null;
+  const phone = state.contact?.phone ?? null;
+  return {
+    ...(email || phone ? { contact: { ...(email ? { email } : {}), ...(phone ? { phone } : {}), consentAt } } : {}),
+    waitlist: true,
+  };
+}
+
+/** The consent is there and so is a way to reach her. */
+function joinedWaitlist(state: ConversationState): boolean {
+  return Boolean(state.waitlist?.consentAt && (state.contact?.email || state.contact?.phone));
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Everything `lead.updated` watches, in a stable order. */
+function watched(state: ConversationState) {
+  const categories = leadCategories(state);
+  return { categories: Object.fromEntries(Object.entries(categories).sort(([a], [b]) => a.localeCompare(b))), ...consentSnapshot(state) };
+}
+
 export function diffCrmEvents(prev: ConversationState | null, next: ConversationState, ctx: CrmDiffContext): CrmEvent[] {
   const lead: CrmEvent["lead"] = {
     participantId: ctx.participantId,
@@ -74,6 +114,7 @@ export function diffCrmEvents(prev: ConversationState | null, next: Conversation
     phase: next.phase,
     score: next.score,
     categories: leadCategories(next),
+    ...consentSnapshot(next),
   };
 
   const build = (type: CrmEventType, previous: CrmEvent["previous"]): CrmEvent =>
@@ -99,6 +140,9 @@ export function diffCrmEvents(prev: ConversationState | null, next: Conversation
   if (prev.phase !== next.phase) events.push(build("lead.phase_changed", previous));
   if (scoreChanged(prev.score, next.score, ctx.threshold)) events.push(build("lead.score_changed", previous));
   if (ctx.stageBefore !== ctx.stageAfter) events.push(build("lead.stage_changed", previous));
+  if (joinedWaitlist(next) && !joinedWaitlist(prev)) events.push(build("lead.waitlist_joined", previous));
+  const delivered = events.filter((e) => !ctx.enabledEvents || ctx.enabledEvents.includes(e.type));
+  if (delivered.length === 0 && !sameJson(watched(prev), watched(next))) events.push(build("lead.updated", previous));
   return events;
 }
 

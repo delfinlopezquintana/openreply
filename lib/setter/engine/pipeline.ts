@@ -368,12 +368,23 @@ function crmItems(env: TurnEnv, next: ConversationState | null, stageAfter: stri
     now: env.now,
     newId: deps.newId ?? randomUUID,
     threshold: harness.scoring.bookingThreshold,
+    enabledEvents: harness.crm.events,
   });
   const policy = { allow: harness.crm.fieldPolicy.allow, categories: harness.crm.fieldPolicy.categories, deny: harness.crm.fieldPolicy.deny };
   return events
     .filter((e) => harness.crm.events.includes(e.type))
     .map((e) => deps.projectEvent(e, policy))
     .map((event) => ({ event, dedupeKey: `${conversation.conversationId}:${event.type}:${job.triggerMessageId}` }));
+}
+
+/** What the reducer needs besides the decision: the contact the lead wrote this turn and the CRM category whitelist. */
+function reduceExtras(env: TurnEnv, produced: Produced) {
+  const { deps, harness, thread } = env;
+  const flags = produced.decision.sensitiveFlags;
+  // A minor or a crisis never leaves a contact behind, whatever she wrote.
+  const skipContact = produced.safety !== null || flags.includes("menor") || flags.includes("crisis");
+  const contact = !skipContact && deps.extractContact ? deps.extractContact(pendingInboundText(thread)) : undefined;
+  return { ...(contact ? { contact } : {}), allowedCategories: harness.crm.fieldPolicy.categories };
 }
 
 async function finishTurn(env: TurnEnv, produced: Produced): Promise<TurnResult> {
@@ -439,12 +450,13 @@ async function finishTurn(env: TurnEnv, produced: Produced): Promise<TurnResult>
     crmEvents: crmItems(env, next, legacy?.stage ?? conversation.stage, crmAllowed),
   });
 
-  const next = advance ? deps.reduceState(env.state, decision, produced.score, finishedAt) : null;
+  const extras = reduceExtras(env, produced);
+  const next = advance ? deps.reduceState(env.state, decision, produced.score, finishedAt, extras) : null;
   let saved: SaveTurnResult = await store.saveTurnTx(build(next, env.stored ? env.stored.version : null));
   if (!saved.ok && saved.reason === "state_conflict" && advance) {
     // Someone else wrote the state while this turn ran (the lock covers turns, not admin edits): rebase once.
     const fresh = await store.loadState(conversation.conversationId);
-    const rebased = deps.reduceState(fresh ?? env.state, decision, produced.score, finishedAt);
+    const rebased = deps.reduceState(fresh ?? env.state, decision, produced.score, finishedAt, extras);
     saved = await store.saveTurnTx(build(rebased, fresh ? fresh.version : null));
   }
   if (!saved.ok) {

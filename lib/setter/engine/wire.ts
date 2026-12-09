@@ -23,6 +23,7 @@ import { clientLayerFromEnv } from "../harness/env-fallback";
 import { readV2Env } from "../harness/env";
 import { applyPolicy } from "../core/policy";
 import { reduceState } from "../core/state";
+import { extractContact } from "../core/contact";
 import { computeScore } from "../core/scoring";
 import { validateBubbles, sanitizeBubbles } from "../core/validators";
 import { detectSafety, safetyText } from "../core/safety";
@@ -36,7 +37,7 @@ import { estimateCostMicroUsd } from "./usage";
 import { withRetry, isTransientError } from "./retry";
 import { diffCrmEvents, projectEvent } from "../crm";
 import { processCrmOutbox, type CrmOutboxStore, type CrmOutboxRow } from "../crm/processor";
-import { createCrmWebhook } from "../adapters/crm-webhook";
+import { createCrmPort } from "../adapters/crm";
 import { createCalendlyCalendar } from "../adapters/calendly-calendar";
 import { createRedisLock } from "../adapters/redis-lock";
 import { createV2Runtime, registerV2Runtime } from "./shadow";
@@ -86,6 +87,7 @@ export function coreDeps(llmFor: (accountKey: string) => LlmPort) {
   return {
     applyPolicy,
     reduceState,
+    extractContact,
     computeScore,
     validateBubbles,
     sanitizeBubbles,
@@ -135,7 +137,7 @@ export async function buildEngineDeps(env: EnvLike = process.env): Promise<Engin
       channel,
       calendar: { freeSlots: async () => [] },
       alerts: notifiers.alerts,
-      crm: createCrmWebhook(),
+      crm: createCrmPort(),
       store,
       lock: createRedisLock(getRedisConnection()),
       clock: { now: () => new Date(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
@@ -174,15 +176,19 @@ export function createPrismaOutboxStore(prisma: OutboxPrisma): CrmOutboxStore {
   };
 }
 
-/** The CRM target of an account: its harness says where; the secret comes from the env var it names. */
+/**
+ * The CRM target of an account: its harness says where; the secret comes from the env var it names
+ * (the HMAC secret for a webhook, the token for Airtable).
+ */
 export async function resolveCrmTarget(instagramAccountId: string, deps: Pick<EngineDeps, "ports" | "conversations" | "harnessProvider">, env: EnvLike): Promise<CrmTarget | null> {
   const [settings, account] = await Promise.all([deps.ports.store.loadAccountSettings(instagramAccountId), deps.conversations.accountInfo(instagramAccountId)]);
   if (!settings?.crmEnabled || !account) return null;
   const harness = await deps.harnessProvider.get(settings.clientKey, account.username);
-  const { enabled, url, secretEnv } = harness.crm;
+  const { enabled, provider, url, secretEnv, airtable } = harness.crm;
   const secret = secretEnv ? env[secretEnv]?.trim() : undefined;
-  if (!enabled || !url || !secret) return null;
-  return { url, secret };
+  if (!enabled || !secret) return null;
+  if (provider === "airtable") return airtable ? { kind: "airtable", token: secret, config: airtable } : null;
+  return url ? { kind: "webhook", url, secret } : null;
 }
 
 // ─── Runtime installation ────────────────────────────────────────────────────

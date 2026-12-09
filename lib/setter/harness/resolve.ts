@@ -67,7 +67,22 @@ function invariantProblems(h: EffectiveHarness): string[] {
       problems.push(`writer.bannedPatterns: expresión regular no válida: ${pattern}`);
     }
   }
-  if (h.crm.enabled && (!h.crm.url || !h.crm.secretEnv)) problems.push("crm: con enabled=true hacen falta url y secretEnv");
+  if (h.crm.enabled) {
+    if (h.crm.provider === "airtable") {
+      if (!h.crm.airtable || !h.crm.secretEnv) problems.push("crm: con provider=airtable y enabled=true hacen falta airtable y secretEnv");
+    } else if (!h.crm.url || !h.crm.secretEnv) {
+      problems.push("crm: con enabled=true hacen falta url y secretEnv");
+    }
+  }
+  if (h.crm.airtable) {
+    const known = new Set(Object.keys(h.crm.fieldPolicy.categories));
+    for (const key of Object.keys(h.crm.airtable.categoryFields)) {
+      if (!known.has(key)) problems.push(`crm.airtable.categoryFields: «${key}» no está en crm.fieldPolicy.categories`);
+    }
+    for (const key of Object.keys(h.crm.categoryHints)) {
+      if (!known.has(key)) problems.push(`crm.categoryHints: «${key}» no está en crm.fieldPolicy.categories`);
+    }
+  }
   return problems;
 }
 

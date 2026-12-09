@@ -1,10 +1,23 @@
 import type { CrmEvent } from "../core/types";
+import type { AirtableCrmConfig } from "../harness/schema";
 
-export interface CrmTarget {
+/** Signed JSON webhook (OpenReply -> n8n -> Twenty). */
+export interface CrmWebhookTarget {
+  kind: "webhook";
   url: string;
   /** The HMAC secret, already read from the env var named in the harness. */
   secret: string;
 }
+
+/** An Airtable base used as CRM. */
+export interface CrmAirtableTarget {
+  kind: "airtable";
+  /** The Airtable token, already read from the env var named in the harness (`crm.secretEnv`). */
+  token: string;
+  config: AirtableCrmConfig;
+}
+
+export type CrmTarget = CrmWebhookTarget | CrmAirtableTarget;
 
 export interface CrmDeliveryResult {
   ok: boolean;

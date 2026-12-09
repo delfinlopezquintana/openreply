@@ -70,10 +70,18 @@ export const OrchestratorDecisionDtoSchema = z.object({
   bookingAvailability: z.string().describe("Solo con REQUEST_SLOT: cuándo le viene bien, con sus palabras. Vacío si no."),
   bookingTimeZone: z.string(),
   bookingEmail: z.string(),
-  followUpHours: z.number().describe("Solo con SCHEDULE_FOLLOWUP: horas de espera antes del recordatorio. 0 si no hay recordatorio."),
+  followUpHours: z
+    .number()
+    .describe("Solo con SCHEDULE_FOLLOWUP o SEND_BOOKING_LINK: horas de espera antes del recordatorio. 0 si no hay recordatorio."),
   followUpGoal: z.string().describe("Qué debe lograr el recordatorio, en una frase. Vacío si no hay."),
   ownerNotice: z.string().describe("Aviso para quien lleva la cuenta; vacío si no hay."),
   handoffRule: z.string().describe("Con HANDOFF: el id de la regla de «Pasar a una persona del equipo» que se aplica. Vacío si no es por una regla."),
+  waitlistConsent: z
+    .boolean()
+    .describe("true solo si la persona ha dicho con claridad que sí a apuntarse a la lista de espera o a que la contacten por correo o WhatsApp sobre el programa (ahora o en un turno anterior). false en lo demás."),
+  categoryTags: z
+    .array(z.object({ key: z.string(), value: z.string() }))
+    .describe("Categorías del CRM tomadas SOLO de las claves y valores permitidos que lista la configuración. [] si no hay nada nuevo."),
   reason: z.string(),
   rollingSummary: z.string(),
 });
@@ -88,7 +96,8 @@ La decisión se devuelve en un formato plano. Equivalencias con lo explicado arr
 - Donde arriba dice null, aquí va cadena vacía: specialist, question y addressAs del brief, ownerNotice.
 - hasBrief es false cuando no hay mensaje que enviar (NO_REPLY, o HANDOFF/CLOSE silencioso); entonces el brief se rellena con valores vacíos y se ignora.
 - booking va en bookingAvailability, bookingTimeZone y bookingEmail (vacíos salvo con REQUEST_SLOT). La oferta de la llamada es offerId.
-- followUp va en followUpHours (0 si no hay recordatorio) y followUpGoal: el recordatorio lo escribe el redactor con ese objetivo, breve y sin presión.
+- followUp va en followUpHours (0 si no hay recordatorio) y followUpGoal: el recordatorio lo escribe el redactor con ese objetivo, breve y sin presión. Vale con SCHEDULE_FOLLOWUP y también con SEND_BOOKING_LINK (recordatorio tras enviar el enlace).
+- waitlistConsent: true solo ante un sí claro a la lista de espera o a ser contactada por correo o WhatsApp; una vez dado, sigue en true. categoryTags: [{key, value}] con las categorías del CRM (solo las permitidas), [] si no hay nada nuevo.
 - No hay campo de horas propuestas: si toca proponerlas, el sistema las añade.
 - handoffRule: con HANDOFF por una regla de la cuenta, su id exacto. Si esa regla tiene mensaje fijo, el sistema lo envía tal cual (no hace falta brief); si no tiene, el traspaso es en silencio.`;
 
@@ -142,6 +151,7 @@ export function decisionFromDto(dto: OrchestratorDecisionDto): OrchestratorDecis
   });
   const brief = dto.hasBrief ? briefFromDto(dto.brief) : null;
   const wantsBooking = dto.nextAction === "REQUEST_SLOT" || dto.bookingAvailability.trim() !== "";
+  const tags = dto.categoryTags.map((t) => ({ key: t.key.trim(), value: t.value.trim() })).filter((t) => t.key !== "" && t.value !== "");
   return {
     phase: dto.phase,
     phaseReason: dto.phaseReason,
@@ -166,6 +176,8 @@ export function decisionFromDto(dto: OrchestratorDecisionDto): OrchestratorDecis
     reason: dto.reason,
     rollingSummary: dto.rollingSummary,
     handoffRuleId: dto.nextAction === "HANDOFF" ? orNull(dto.handoffRule) : null,
+    ...(dto.waitlistConsent ? { waitlistConsent: true } : {}),
+    ...(tags.length > 0 ? { categoryTags: tags } : {}),
   };
 }
 
@@ -218,6 +230,8 @@ export function decisionToDto(d: OrchestratorDecision): OrchestratorDecisionDto 
     followUpGoal: d.followUp?.brief.goal ?? "",
     ownerNotice: d.ownerNotice ?? "",
     handoffRule: d.handoffRuleId ?? "",
+    waitlistConsent: d.waitlistConsent === true,
+    categoryTags: (d.categoryTags ?? []).map((t) => ({ key: t.key, value: t.value })),
     reason: d.reason,
     rollingSummary: d.rollingSummary,
   };

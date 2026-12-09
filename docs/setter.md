@@ -329,3 +329,64 @@ Cuenta los mensajes del setter (los dos motores); los DMs automáticos de las ca
 - **Plantilla en DMs de campaña.** `runtime.templateIncludesAutomated: true` + `templatePhrase`: el setter coge las respuestas a un DM automático de campaña que lleve esa frase, sin cambiar la campaña (Eva: «Navidad en paz»).
 - **Productos pequeños.** `scoring.inboundBookingRequest: allow`: si la persona pide el siguiente paso («la quiero», «pásame el enlace», la llamada), se le da sin más requisitos. Las fases pueden permitir `SEND_BOOKING_LINK` antes de AGENDAR en la capa del cliente.
 - **Validadores nuevos.** Pregunta compuesta («desde cuándo… y qué has probado?»), pregunta repetida y enlace prometido que no va («aquí tienes el enlace» sin enlace).
+
+## Lista de espera y CRM en Airtable
+
+Después de mandar el enlace de un producto (`SEND_BOOKING_LINK`), el setter puede dejar un recordatorio (`followUpHours` + `followUpGoal`, dentro de los límites de `runtime.followUps` y de las 24 h de Meta), enterarse de qué busca la persona, invitarla a una lista de espera y recoger su correo y su WhatsApp. Todo es genérico: se configura en el arnés del cliente.
+
+**Qué decide el modelo.** Dos campos nuevos de la decisión:
+- `categoryTags`: etiquetas `{key, value}` tomadas solo de `crm.fieldPolicy.categories` (el prompt las lista con su descripción de `crm.categoryHints`). Lo que no esté en esa lista se descarta al guardar el estado. Nada de texto libre ni de salud.
+- `waitlistConsent`: `true` solo ante un sí claro a la lista de espera o a que la contacten por correo o WhatsApp. Se guarda la fecha del primer sí (`waitlist.consentAt`) y ya no se quita.
+
+**Contacto.** Lo saca el código, sin IA (`core/contact.ts`), de los mensajes que ella escribe en el turno: un correo y un teléfono de 9 a 15 cifras (se guarda con `+` solo si ella lo puso; no se inventa prefijo). Queda en el estado de la conversación, pero solo sale hacia el CRM si hay consentimiento **y** la política lo permite. En un turno marcado como menor o crisis no se guarda.
+
+**RGPD.** `crm/field-policy.ts` sigue siendo la única puerta:
+- `lead.contact` solo viaja si el evento lleva `consentAt`, `allow` incluye `contact` y no está en `deny` (se puede vetar un canal con `email` o `phone`).
+- `lead.waitlist` solo si `allow` incluye `waitlist`.
+- Las categorías solo pasan con clave y valor de la lista. Dolores, deseos, objeciones, resumen y nombre no caben en el evento (esquema estricto).
+- `crm.fieldPolicy.deny` sigue bloqueado.
+
+**Eventos nuevos.** `lead.waitlist_joined` (primer turno con consentimiento y correo o teléfono) y `lead.updated` (cambian categorías, contacto o consentimiento y no salta otro evento). Hay que listarlos en `crm.events`.
+
+**Dónde se guarda.** `contact` y `waitlist` van dentro de la columna JSON `categories` de `SetterConversationState` (clave reservada `__setter`): no hace falta migración.
+
+**Configurar Airtable** (capa del cliente; el token va en una variable de entorno de Railway, nunca en el arnés):
+
+```yaml
+crm:
+  enabled: true
+  provider: airtable
+  secretEnv: AIRTABLE_TOKEN__EVA        # nombre de la variable con el token
+  events: [lead.created, lead.stage_changed, lead.waitlist_joined, lead.updated]
+  fieldPolicy:
+    allow: { $append: [contact, waitlist] }
+    categories:
+      offerInterest: [guia_navidad, programa_enero, no_encaja]
+      llegadaNavidad: [...]
+  categoryHints: { llegadaNavidad: "cómo llega a Navidad" }
+  airtable:
+    baseId: appXXXXXXXX
+    table: tblXXXXXXXX                  # id o nombre
+    fields:                             # nombre lógico -> campo de Airtable; si falta, no se escribe
+      participantId: ID de Instagram    # clave para encontrar el registro (obligatoria)
+      username: Instagram
+      score: Puntuación del lead
+      lastActivity: Última interacción
+      createdDate: Fecha de alta        # solo al crear
+      email: Email
+      phone: WhatsApp
+      consent: Consentimiento comunicaciones
+      consentDate: Fecha del consentimiento
+      consentSource: Fuente del consentimiento
+      waitlist: Lista de espera enero
+      waitlistDate: Fecha lista de espera
+      stage: Etapa
+    onCreate: { Origen: "Instagram DM", Etapa: "En conversación" }
+    consentSource: "DM de Instagram (setter)"
+    categoryFields: { llegadaNavidad: "Cómo llega a Navidad", offerInterest: "Interés" }
+    multiSelectFields: [Interés]        # se une a lo que ya hay, nunca se reemplaza
+    valueLabels: { offerInterest: { guia_navidad: "Guía de Navidad" } }
+    waitlistStage: { value: "Interesada enero", onlyFrom: ["Lead", "En conversación", ""] }
+```
+
+El adaptador busca el registro por el id de Instagram (y, si no, por el usuario), y lo crea o lo actualiza con `typecast`. Nunca manda valores vacíos (no borra nada), no pisa las fechas de consentimiento ya escritas y solo cambia la etapa a `waitlistStage.value` si la actual está en `onlyFrom`. Un 429 o un 5xx se reintenta; otros errores quedan en el outbox sin datos de la persona. El token necesita permisos `data.records:read` y `data.records:write` sobre esa base. El informe de `setter-simulate` muestra por turno los eventos de CRM proyectados (contacto como `***`).

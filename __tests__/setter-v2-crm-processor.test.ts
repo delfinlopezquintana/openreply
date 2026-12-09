@@ -22,7 +22,7 @@ const EVENT: CrmEvent = {
   lead: { participantId: "p1", username: "marta", phase: "AGENDAR", categories: {} },
   previous: { phase: "COMPROMISO" },
 };
-const TARGET = { url: "https://n8n.example.com/webhook/setter", secret: "s3cret" };
+const TARGET = { kind: "webhook" as const, url: "https://n8n.example.com/webhook/setter", secret: "s3cret" };
 const NOW = new Date("2026-12-08T11:00:00.000Z");
 
 function fakeStore(row: Partial<CrmOutboxRow> | null) {

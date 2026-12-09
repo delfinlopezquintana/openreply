@@ -95,7 +95,7 @@ export const TEST_HARNESS: EffectiveHarness = {
     examples: ["Muy buenas !!! Has podido revisar mi mensaje? 🙌🏻"],
   },
   crm: {
-    enabled: false, url: null, secretEnv: null,
+    enabled: false, provider: "webhook", url: null, secretEnv: null, airtable: null, categoryHints: {},
     events: ["lead.created", "lead.phase_changed", "lead.score_changed", "lead.stage_changed"],
     fieldPolicy: { allow: ["stage", "phase", "score", "offerInterest"], categories: { offerInterest: ["integra", "activa", "no_encaja"] }, deny: ["pains", "desires", "objections", "rollingSummary", "sensitiveFlags"] },
   },

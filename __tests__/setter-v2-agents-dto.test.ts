@@ -56,7 +56,7 @@ describe("orchestrator decision DTO", () => {
   it("is much smaller than the domain schema as a grammar (no nullables, few objects)", () => {
     const j = JSON.stringify(z.toJSONSchema(OrchestratorDecisionDtoSchema));
     expect((j.match(/anyOf/g) ?? []).length).toBe(0);
-    expect((j.match(/"type":"object"/g) ?? []).length).toBeLessThanOrEqual(4);
+    expect((j.match(/"type":"object"/g) ?? []).length).toBeLessThanOrEqual(5);
   });
 });
 

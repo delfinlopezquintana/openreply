@@ -356,8 +356,11 @@ safety:
 
 crm:
   enabled: false
+  provider: webhook
   url: null
   secretEnv: null
+  airtable: null
+  categoryHints: {}
   events: [lead.created, lead.phase_changed, lead.score_changed, lead.stage_changed]
   fieldPolicy:
     allow: [stage, phase, score, offerInterest]

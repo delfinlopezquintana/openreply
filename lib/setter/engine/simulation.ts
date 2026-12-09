@@ -15,6 +15,8 @@ import type { OrchestratorDecision, PhaseId, ValidationResult } from "../core/ty
 import type { RunTurnFn, RunTurnInput, RunTurnOutput, EvalOverride } from "../eval/types";
 import type { EngineDeps } from "./deps";
 import { runTurn } from "./pipeline";
+import { randomUUID } from "node:crypto";
+import { diffCrmEvents, projectEvents } from "../crm";
 import { coreDeps, createLlmByAccount } from "./wire";
 import { createFakeAlerts } from "../adapters/fake/alerts";
 import { createFakeCalendar } from "../adapters/fake/calendar";
@@ -107,6 +109,7 @@ export function createSimulationRunTurn(harnessDir: string, options: SimulationO
     const sim = conversationFor(input);
     (sim as SimConversation & { setNow: (d: Date) => void }).setNow(input.now);
     const before = sim.store.turns.length;
+    const stateBefore = [...sim.store.states.values()][0] ?? null;
     const result = await runTurn(
       {
         instagramAccountId: ACCOUNT_ID,
@@ -134,6 +137,24 @@ export function createSimulationRunTurn(harnessDir: string, options: SimulationO
     const record = saved.record;
     const decision = (record.decision ?? null) as (OrchestratorDecision & { policyOverrides?: EvalOverride[] }) | null;
     const state = sim.store.states.get(record.conversationId) ?? null;
+    // Dry runs queue no CRM events; show what this turn WOULD send (projected, the contact only as present / absent).
+    const crm = state
+      ? projectEvents(
+          diffCrmEvents(stateBefore, state, {
+            stageBefore: null,
+            stageAfter: null,
+            client: harness.client.key,
+            account: username,
+            participantId: input.conversationId,
+            username: input.participantUsername,
+            now: input.now,
+            newId: randomUUID,
+            threshold: harness.scoring.bookingThreshold,
+            enabledEvents: harness.crm.events,
+          }),
+          { ...harness.crm, enabled: true }
+        ).map((e) => ({ type: e.type, categories: e.lead.categories, hasContact: e.lead.contact !== undefined, waitlist: e.lead.waitlist === true }))
+      : [];
     return {
       decision,
       overrides: decision?.policyOverrides ?? [],
@@ -144,6 +165,7 @@ export function createSimulationRunTurn(harnessDir: string, options: SimulationO
       usage: saved.usage,
       error: record.error,
       stateAfter: state,
+      crm,
     };
   };
 }

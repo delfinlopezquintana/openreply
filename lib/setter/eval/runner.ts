@@ -139,6 +139,7 @@ export async function runScenario(scenario: Scenario, deps: RunnerDeps): Promise
         costMicroUsd: usageCost(out.usage, deps.costOf),
         latencyMs: Date.now() - startedAt,
         error: out.error ?? null,
+        ...(out.crm ? { crm: out.crm } : {}),
       };
       previousState = out.stateAfter ?? previousState;
     } catch (e) {

@@ -91,11 +91,39 @@ export function activeFacts(facts: Fact[]): Fact[] {
   return facts.filter((f) => f.status !== "resolved");
 }
 
+/** What the engine knows besides the decision itself when it folds a turn into the state. */
+export interface ReduceExtras {
+  /** E-mail / phone found in the lead's inbound messages of this turn (core/contact.ts). */
+  contact?: { email?: string; phone?: string };
+  /**
+   * Allowed CRM categories (`harness.crm.fieldPolicy.categories`: key -> values). The orchestrator's
+   * `categoryTags` are kept only when key AND value are listed here; without it no tag is kept.
+   */
+  allowedCategories?: Record<string, string[]>;
+}
+
+/** Category tags of the decision that survive the whitelist (`offerInterest` is owned by offerFit, never tagged). */
+export function acceptedCategoryTags(
+  tags: OrchestratorDecision["categoryTags"],
+  allowed: Record<string, string[]> | undefined
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!tags || !allowed) return out;
+  for (const { key, value } of tags) {
+    if (key === "offerInterest") continue;
+    if (!Object.hasOwn(allowed, key)) continue;
+    const values = allowed[key];
+    if (Array.isArray(values) && values.includes(value)) out[key] = value;
+  }
+  return out;
+}
+
 export function reduceState(
   prev: ConversationState,
   decision: OrchestratorDecision,
   score: number | null,
-  now: Date
+  now: Date,
+  extras: ReduceExtras = {}
 ): ConversationState {
   const at = now.toISOString();
 
@@ -106,12 +134,18 @@ export function reduceState(
   for (const e of decision.scoreBreakdown) scoreBreakdown[e.criterionId] = { value: e.value, evidence: e.evidence, at };
 
   const offerFit = mergedOfferFit(prev.offerFit, decision.offerFit);
-  const categories = { ...prev.categories };
+  const categories = { ...prev.categories, ...acceptedCategoryTags(decision.categoryTags, extras.allowedCategories) };
   if (offerFit.status === "fit" && offerFit.offerId) categories.offerInterest = offerFit.offerId;
   else if (offerFit.status === "not_fit") categories.offerInterest = "no_encaja";
 
   const sensitiveFlags = [...prev.sensitiveFlags];
   for (const flag of decision.sensitiveFlags) if (!sensitiveFlags.includes(flag)) sensitiveFlags.push(flag);
+
+  const contact = {
+    email: extras.contact?.email || prev.contact.email,
+    phone: extras.contact?.phone || prev.contact.phone,
+  };
+  const waitlist = { consentAt: prev.waitlist.consentAt ?? (decision.waitlistConsent === true ? at : null) };
 
   return {
     ...prev,
@@ -132,6 +166,8 @@ export function reduceState(
     rollingSummary: decision.rollingSummary.trim() ? decision.rollingSummary : prev.rollingSummary,
     sensitiveFlags,
     categories,
+    contact,
+    waitlist,
     turns: prev.turns + 1,
     version: prev.version + 1,
   };

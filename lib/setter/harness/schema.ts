@@ -254,13 +254,75 @@ export const HarnessCrmFieldPolicySchema = z.object({
   deny: z.array(str),
 });
 
+/** Logical field -> Airtable field name. A logical field that is left out is simply not written. */
+export const AirtableFieldMapSchema = z
+  .object({
+    /** Match key (required): the Instagram participant id. */
+    participantId: str.min(1),
+    username: str.optional(),
+    score: str.optional(),
+    /** Date field, touched on every event. */
+    lastActivity: str.optional(),
+    /** Date field, only written when the record is created. */
+    createdDate: str.optional(),
+    email: str.optional(),
+    phone: str.optional(),
+    /** Checkbox, set together with email / phone (they only travel with consent). */
+    consent: str.optional(),
+    consentDate: str.optional(),
+    consentSource: str.optional(),
+    /** Checkbox. */
+    waitlist: str.optional(),
+    waitlistDate: str.optional(),
+    /** Single select. */
+    stage: str.optional(),
+  })
+  .strict();
+
+/** Where and how an Airtable base is used as CRM (provider "airtable"). */
+export const HarnessCrmAirtableSchema = z
+  .object({
+    baseId: str.min(1),
+    /** Table id (tbl…) or name. */
+    table: str.min(1),
+    fields: AirtableFieldMapSchema,
+    /** Fields written only when the record is created (Airtable field name -> value). */
+    onCreate: z.record(str, str).default({}),
+    /** Text stored in `fields.consentSource` together with the consent. */
+    consentSource: str.optional(),
+    /** Category id -> Airtable field name. */
+    categoryFields: z.record(str, str).default({}),
+    /** Airtable fields that are multiple select: new values are merged with the current ones, never replacing them. */
+    multiSelectFields: z.array(str).default([]),
+    /** Category id -> (value id -> label shown in Airtable). */
+    valueLabels: z.record(str, z.record(str, str)).default({}),
+    /** On waitlist: set `fields.stage` to `value`, but only when the current stage is one of `onlyFrom` ("" = empty). */
+    waitlistStage: z.object({ value: str, onlyFrom: z.array(str).default([]) }).strict().optional(),
+  })
+  .strict();
+export type AirtableCrmConfig = z.infer<typeof HarnessCrmAirtableSchema>;
+/** What a layer may write (the defaults above are filled in when it is parsed). */
+export type AirtableCrmLayer = z.input<typeof HarnessCrmAirtableSchema>;
+
+export const CrmProviderSchema = z.enum(["webhook", "airtable"]);
+export type CrmProvider = z.infer<typeof CrmProviderSchema>;
+
 export const HarnessCrmSchema = z.object({
   enabled: z.boolean(),
+  /** Where the signed JSON goes (provider "webhook"); not used with "airtable". */
+  provider: CrmProviderSchema.default("webhook"),
   url: str.nullable(),
-  /** Name of the env var holding the HMAC secret; never the secret itself. */
+  /**
+   * Name of the env var holding the secret: the HMAC secret (webhook) or the Airtable token
+   * (airtable). Never the secret itself.
+   */
   secretEnv: str.nullable(),
   events: z.array(CrmEventTypeSchema),
   fieldPolicy: HarnessCrmFieldPolicySchema,
+  /** Provider "airtable": base, table and field mapping. */
+  airtable: HarnessCrmAirtableSchema.nullable().default(null),
+  /** Category id -> one-line description that the orchestrator prompt shows next to its allowed values. */
+  categoryHints: z.record(str, str).default({}),
 });
 
 // ─── EffectiveHarness (resolved) ─────────────────────────────────────────────
@@ -386,9 +448,12 @@ export const HarnessLayerSchema = z
     crm: z
       .object({
         enabled: z.boolean(),
+        provider: CrmProviderSchema,
         url: str.nullable(),
         secretEnv: str.nullable(),
         events: listPatch(CrmEventTypeSchema),
+        airtable: (HarnessCrmAirtableSchema as unknown as z.ZodType<AirtableCrmLayer>).nullable(),
+        categoryHints: z.record(str, str),
         fieldPolicy: z
           .object({
             allow: listPatch(FieldPolicyFieldSchema),

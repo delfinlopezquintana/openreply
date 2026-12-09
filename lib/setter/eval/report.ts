@@ -119,6 +119,16 @@ function overridesSection(r: ScenarioResult): string[] {
   return rows.length ? ["**Overrides de la política**", "", ...rows] : [];
 }
 
+function crmSection(r: ScenarioResult): string[] {
+  const rows = r.turns.flatMap((t) =>
+    (t.crm ?? []).map((e) => {
+      const cats = Object.entries(e.categories).map(([k, v]) => `${k}=${v}`).join(", ") || "—";
+      return `- Turno ${t.index}, \`${e.type}\`: categorías ${cats}; contacto ${e.hasContact ? "***" : "no"}; lista de espera ${e.waitlist ? "sí" : "no"}`;
+    })
+  );
+  return rows.length ? ["**Eventos de CRM (proyectados)**", "", ...rows] : [];
+}
+
 function validatorSection(r: ScenarioResult): string[] {
   const rows = r.turns.flatMap((t) =>
     t.validation.violations.map((v) => `- Turno ${t.index}, ${v.severity === "hard" ? "dura" : "blanda"} \`${v.code}\`${v.bubbleIndex !== undefined ? ` (burbuja ${v.bubbleIndex + 1})` : ""}: ${v.message}`)
@@ -155,7 +165,7 @@ function scenarioSection(r: ScenarioResult): string[] {
   lines.push("", `_Origen: ${s.origin ?? "ninguno (la empieza la persona)"} · @${s.participantUsername} · ${formatUsd(r.totalCostMicroUsd)}_`);
   if (r.error) lines.push("", `**Error:** ${r.error}`);
   lines.push("", ...conversation(r), "", "**Línea de tiempo**", "", ...timeline(r));
-  for (const block of [overridesSection(r), validatorSection(r), judgeSection(r), assertionsSection(r)]) {
+  for (const block of [overridesSection(r), crmSection(r), validatorSection(r), judgeSection(r), assertionsSection(r)]) {
     if (block.length) lines.push("", ...block);
   }
   return lines;

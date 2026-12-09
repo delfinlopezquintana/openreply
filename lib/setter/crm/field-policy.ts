@@ -12,6 +12,9 @@
  *   offerInterest / leadSource / callBooked / turns / lastActivityAt -> lead.categories.<same name>.
  * Category keys that are not policy fields (e.g. "origen") pass when `policy.categories`
  * lists the key; in every case the VALUE must be in the list, otherwise it is dropped.
+ *   contact -> lead.contact (e-mail / phone), only when the event itself carries the lead's consent
+ *   (`contact.consentAt`); waitlist -> lead.waitlist. Without the field in `allow` (or with it in `deny`,
+ *   also as `contact.email` / `contact.phone`) they are dropped, whatever the event holds.
  * `lead.participantId` and `lead.username` are the dedupe key and always travel
  * (username only is nulled when listed in `deny`).
  */
@@ -78,6 +81,16 @@ function projectCategories(source: Record<string, string>, policy: CrmProjection
   return Object.fromEntries(kept);
 }
 
+/** The lead's contact as the policy lets it out: needs consent, `allow: contact`, and each channel not denied. */
+function projectContact(e: CrmEvent, may: (field: string) => boolean, deny: Set<string>): CrmEvent["lead"]["contact"] {
+  const contact = e.lead.contact;
+  if (!contact || !contact.consentAt || !may("contact")) return undefined;
+  const email = contact.email && !isDenied(deny, "email", "contact.email", "lead.contact.email") ? contact.email : undefined;
+  const phone = contact.phone && !isDenied(deny, "phone", "contact.phone", "lead.contact.phone") ? contact.phone : undefined;
+  if (!email && !phone) return undefined;
+  return { ...(email ? { email } : {}), ...(phone ? { phone } : {}), consentAt: contact.consentAt };
+}
+
 export function projectEvent(e: CrmEvent, policy: CrmProjectionPolicy): CrmEvent {
   const allow = lower(policy.allow);
   const deny = lower(policy.deny);
@@ -85,6 +98,7 @@ export function projectEvent(e: CrmEvent, policy: CrmProjectionPolicy): CrmEvent
 
   const categories = projectCategories(e.lead.categories, policy, allow, deny);
   assertNoSensitiveData(categories, policy.deny);
+  const contact = projectContact(e, may, deny);
 
   const projected = {
     id: e.id,
@@ -99,6 +113,8 @@ export function projectEvent(e: CrmEvent, policy: CrmProjectionPolicy): CrmEvent
       ...(may("phase") && e.lead.phase !== undefined ? { phase: e.lead.phase } : {}),
       ...(may("score") && e.lead.score !== undefined ? { score: e.lead.score } : {}),
       categories,
+      ...(contact ? { contact } : {}),
+      ...(may("waitlist") && e.lead.waitlist === true ? { waitlist: true } : {}),
     },
     previous: {
       ...(may("stage") && e.previous.stage !== undefined ? { stage: e.previous.stage } : {}),
@@ -114,6 +130,7 @@ const EVENT_FIELD = {
   "lead.phase_changed": "phase",
   "lead.score_changed": "score",
   "lead.stage_changed": "stage",
+  "lead.waitlist_joined": "waitlist",
 } as const;
 
 /**
@@ -127,7 +144,8 @@ export function projectEvents(events: CrmEvent[], crm: Pick<HarnessCrm, "enabled
   return events
     .filter((e) => crm.events.includes(e.type))
     .filter((e) => {
-      if (e.type === "lead.created") return true;
+      // created / updated carry the whole lead snapshot: they are meaningful whatever is allowed.
+      if (e.type === "lead.created" || e.type === "lead.updated") return true;
       const field = EVENT_FIELD[e.type];
       return allow.has(field) && !isDenied(deny, field, `lead.${field}`);
     })

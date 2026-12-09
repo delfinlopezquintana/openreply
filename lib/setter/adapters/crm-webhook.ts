@@ -42,6 +42,7 @@ export function createCrmWebhook(opts: CrmWebhookOptions = {}): CrmPort {
 
   return {
     async deliver(event: CrmEvent, target: CrmTarget): Promise<CrmDeliveryResult> {
+      if (target.kind !== "webhook") return { ok: false, error: "target is not a webhook target" };
       const problem = urlProblem(target.url);
       if (problem) return { ok: false, error: problem };
 

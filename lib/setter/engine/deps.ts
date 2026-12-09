@@ -67,6 +67,7 @@ export interface CrmDiffContextLike {
   now: Date;
   newId: () => string;
   threshold?: number;
+  enabledEvents?: readonly string[];
 }
 
 export interface CrmProjectionPolicyLike {
@@ -228,7 +229,15 @@ export interface EngineDeps {
     leadAskedForCall: boolean;
     takeover?: boolean;
   }): { decision: OrchestratorDecision; score: number | null; overrides: PolicyOverrideLike[] };
-  reduceState(prev: ConversationState, decision: OrchestratorDecision, score: number | null, now: Date): ConversationState;
+  reduceState(
+    prev: ConversationState,
+    decision: OrchestratorDecision,
+    score: number | null,
+    now: Date,
+    extras?: { contact?: { email?: string; phone?: string }; allowedCategories?: Record<string, string[]> }
+  ): ConversationState;
+  /** E-mail / phone the lead wrote (core/contact.ts). Absent = nothing is extracted. */
+  extractContact?(text: string): { email?: string; phone?: string };
   computeScore(breakdown: ScoreEntry[], harness: EffectiveHarness): number | null;
   validateBubbles(bubbles: string[], ctx: ValidatorCtxLike): ValidationResult;
   sanitizeBubbles(bubbles: string[], ctx: ValidatorCtxLike): string[];

@@ -44,6 +44,15 @@ export interface RunTurnInput {
   previousState: ConversationState | null;
 }
 
+/** What a CRM event of the turn would carry, without any contact data (the simulation report prints it). */
+export interface EvalCrmEvent {
+  type: string;
+  categories: Record<string, string>;
+  /** The projected event carries an e-mail / phone (their values are never shown). */
+  hasContact: boolean;
+  waitlist: boolean;
+}
+
 export interface RunTurnOutput {
   /** Final decision, after the policy layer. Null when the turn failed before a decision existed. */
   decision: OrchestratorDecision | null;
@@ -59,6 +68,8 @@ export interface RunTurnOutput {
   error?: string | null;
   /** State after the turn, handed back as `previousState` on the next one. Optional. */
   stateAfter?: ConversationState | null;
+  /** The (projected) CRM events this turn would queue, when the engine can tell. Optional. */
+  crm?: EvalCrmEvent[];
 }
 
 export type RunTurnFn = (input: RunTurnInput) => Promise<RunTurnOutput>;
@@ -80,6 +91,7 @@ export interface TurnEval {
   costMicroUsd: number;
   latencyMs: number;
   error: string | null;
+  crm?: EvalCrmEvent[];
 }
 
 export interface TranscriptMessage {
