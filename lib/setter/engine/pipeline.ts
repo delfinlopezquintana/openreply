@@ -12,6 +12,7 @@
  * The lock is always released and renewed while the turn runs.
  */
 
+import { handoffBubbles } from "../handoff-silence";
 import { randomUUID } from "node:crypto";
 import {
   initialConversationState,
@@ -233,10 +234,10 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
   });
   const base = { score: policy.score, overrides: policy.overrides, safety: null };
 
-  // A hand-off under a harness rule sends that rule's fixed text, never a model's version of it.
-  const fixedHandoff = fixedHandoffMessage(decision, harness);
-  if (fixedHandoff !== undefined) {
-    const bubbles = fixedHandoff ? deps.finalizeBubbles([fixedHandoff], harness) : [];
+  // Silent hand-offs: nothing is written; only a crisis rule's help lines may go out (handoff-silence.ts).
+  if (decision.nextAction === "HANDOFF") {
+    const fixedHandoff = fixedHandoffMessage(decision, harness);
+    const bubbles = fixedHandoff ? deps.finalizeBubbles(handoffBubbles([fixedHandoff]), harness) : [];
     return { ...base, decision: { ...decision, brief: null }, bubbles, validation: OK, repaired: false, brief: null };
   }
 
@@ -288,8 +289,9 @@ function safetyTurn(env: TurnEnv, safety: { kind: "crisis" | "minor"; matched: s
     reason: `seguridad: ${safety.kind}`,
     phaseReason: `Red de seguridad (${safety.kind}): «${safety.matched}»`,
   });
-  const text = deps.safetyText(safety.kind, harness);
-  const bubbles = text ? deps.finalizeBubbles([text], harness, { resourceUrl: null }) : [];
+  // Minor: silent. Crisis: the help lines only, without promises (handoff-silence.ts).
+  const text = safety.kind === "crisis" ? deps.safetyText(safety.kind, harness) : null;
+  const bubbles = text ? deps.finalizeBubbles(handoffBubbles([text]), harness, { resourceUrl: null }) : [];
   const score = deps.computeScore(breakdownEntries(state), harness) ?? state.score;
   return { decision, score, overrides: [], bubbles, validation: OK, repaired: false, brief: null, safety: safety.kind };
 }

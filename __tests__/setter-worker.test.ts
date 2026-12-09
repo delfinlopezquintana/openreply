@@ -710,7 +710,8 @@ describe("the link a campaign promised (SETTER_RESOURCES)", () => {
   it("does not send it when the conversation passes to the owner, and tells the owner to send it", async () => {
     h.generateReply.mockResolvedValue({ ...extra, mensajes: ["Esto prefiero verlo contigo en persona."], accion: "pasar_a_humano", motivo: "medicación", fase: "fase 2" });
     await processSetterReply(replyJob);
-    expect(sentTexts()).toEqual(["Esto prefiero verlo contigo en persona."]);
+    // Silent hand-offs: nothing goes out, the owner is told.
+    expect(sentTexts()).toEqual([]);
     const alert = h.sendAlert.mock.calls.find(([arg]) => arg.target === "owner")?.[0];
     expect(alert.text).toContain("medicación");
     expect(alert.text).toContain(`todavía no le ha llegado el enlace que prometía la campaña. Mándaselo tú: ${GUIDE}`);

@@ -32,6 +32,7 @@ import { loadLessons } from "./lessons";
 import { setterLink } from "./links";
 import { typingDelayMs } from "./typing";
 import { getSendPacer } from "./pacing";
+import { handoffBubbles } from "./handoff-silence";
 
 type SetterConversationRow = Awaited<ReturnType<typeof prisma.setterConversation.findUnique>> & {};
 
@@ -237,11 +238,13 @@ async function handOff({
     detail: { reason, dryRun: config.dryRun, ...(resource ? { resourcePending: resource } : {}) },
   });
   const text = handoffText(record.participantUsername ?? job.participantUsername, reason, config.dryRun);
-  await sendAlert({
-    config,
-    target: config.dryRun ? "reviewer" : "owner",
-    text: resource ? `${text}\n${resourceNotice(resource)}` : text,
-  });
+  const alertText = resource ? `${text}\n${resourceNotice(resource)}` : text;
+  await sendAlert({ config, target: config.dryRun ? "reviewer" : "owner", text: alertText });
+  // Live: a copy to the reviewer (Delfín) too, when one is configured.
+  if (!config.dryRun && (config.dryRunEmail || config.dryRunTelegramChatId || config.dryRunPhone)) {
+    const who = record.participantUsername ?? job.participantUsername ?? "alguien";
+    await sendAlert({ config, target: "reviewer", subject: `[copia] Setter: @${who} pasa a la cuenta`, text: alertText });
+  }
 }
 
 /** Send bubbles one by one, remembering each so the owner check never mistakes them for hers. */
@@ -539,7 +542,8 @@ export async function processSetterReply(job: Job<SetterReplyJob>): Promise<void
       account,
       record,
       participantId: data.participantId,
-      bubbles: reply.mensajes,
+      // Silent hand-offs: on pasar_a_humano only a crisis help line may go out (lib/setter/handoff-silence.ts).
+      bubbles: reply.accion === "pasar_a_humano" ? handoffBubbles(reply.mensajes) : reply.mensajes,
       operationId: `setter:${job.id}`,
       sent,
       ownerWrote: ownerWroteSince({ context, conversationId: data.zernioConversationId, known: fullThread, record, sent }),

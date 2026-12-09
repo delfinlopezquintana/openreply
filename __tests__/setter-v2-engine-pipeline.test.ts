@@ -299,13 +299,13 @@ describe("runTurn: actions", () => {
     expect(kit.store.turns[0].legacy?.stage).toBe("SLOT_REQUESTED");
   });
 
-  it("HANDOFF with a brief sends the hand-off message and alerts the owner with the reason", async () => {
+  it("HANDOFF is silent (even with a brief) and alerts the owner with the reason", async () => {
     const kit = makeKit();
     kit.orchestratorAnswer.current = () => makeDecision({ nextAction: "HANDOFF", reason: "pide hablar con una persona", brief: makeBrief({ intent: "handoff_message" }) });
     kit.writerAnswer.current = () => ["te paso con Nahum"];
     const result = completed(await runTurn(kit.job, kit.deps));
     expect(result.turnOutcome).toBe("HANDOFF");
-    expect(kit.channel.sent[0].text).toBe("te paso con Nahum");
+    expect(kit.channel.sent).toHaveLength(0);
     expect(kit.alerts.owner[0].message.text).toContain("pide hablar con una persona");
   });
 
