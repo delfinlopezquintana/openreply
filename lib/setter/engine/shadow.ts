@@ -96,10 +96,21 @@ export async function shadowAfterLegacyReply(
   queue?: ShadowQueue
 ): Promise<boolean> {
   try {
-    if (!setterV2Enabled(env) || !runtime) return false;
+    if (!setterV2Enabled(env)) return false;
+    if (!runtime) {
+      console.warn("[setter-v2] shadow hook: no runtime registered");
+      return false;
+    }
     const trigger = [...input.thread].reverse().find((m) => m.direction === "incoming");
-    if (!trigger) return false;
-    if ((await runtime.engineFor(input.accountConnectionId, input.participantId)) !== "SHADOW") return false;
+    if (!trigger) {
+      console.log("[setter-v2] shadow hook: no incoming message in the thread");
+      return false;
+    }
+    const engine = await runtime.engineFor(input.accountConnectionId, input.participantId);
+    if (engine !== "SHADOW") {
+      console.log(`[setter-v2] shadow hook: ${input.accountConnectionId} is ${engine}, nothing to shadow`);
+      return false;
+    }
     const target = queue ?? (await import("@/lib/queue/client")).getDMQueue();
     await target.add(
       V2_SHADOW_JOB,
@@ -112,6 +123,7 @@ export async function shadowAfterLegacyReply(
       },
       { jobId: `setter_shadow_${input.accountConnectionId}_${input.participantId}_${trigger.id}`, attempts: 2 }
     );
+    console.log(`[setter-v2] shadow queued for ${input.accountConnectionId}/${input.participantId.slice(-4)}`);
     return true;
   } catch (error) {
     console.error("[setter-v2] could not queue the shadow run:", error instanceof Error ? error.message : error);
@@ -245,6 +257,7 @@ export function createV2Runtime(options: V2RuntimeOptions): V2Runtime {
         threadSnapshot: thread,
       };
       const result = await runTurn(turn, deps);
+      console.log(`[setter-v2] shadow turn ${accountId}/${data.participantId.slice(-4)}: ${result.outcome}${"turnOutcome" in result ? ` ${result.turnOutcome}` : ""}${"reason" in result ? ` ${result.reason}` : ""}`);
       // A shadow run never matters enough to wait for a lock: the next legacy turn queues another.
       if (result.outcome === "locked_retry") return;
     },
