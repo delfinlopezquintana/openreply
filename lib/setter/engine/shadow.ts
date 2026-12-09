@@ -51,14 +51,21 @@ export interface V2Runtime {
   processCrm?(job: Job<SetterCrmJob>): Promise<void>;
 }
 
-let runtime: V2Runtime | null = null;
+/**
+ * The runtime lives on globalThis under a process-wide symbol, not in a module variable:
+ * under tsx on Linux, `@/lib/setter/engine/shadow` and `./engine/shadow` can load two
+ * separate copies of this module, and a module variable registered in one is null in the
+ * other (that silently disabled the shadow hook in production on 08/12/2026).
+ */
+const RUNTIME_KEY = Symbol.for("openreply.setter-v2.runtime");
+type RuntimeHolder = { [RUNTIME_KEY]?: V2Runtime | null };
 
 export function registerV2Runtime(next: V2Runtime | null): void {
-  runtime = next;
+  (globalThis as RuntimeHolder)[RUNTIME_KEY] = next;
 }
 
 export function getV2Runtime(): V2Runtime | null {
-  return runtime;
+  return (globalThis as RuntimeHolder)[RUNTIME_KEY] ?? null;
 }
 
 // ─── Legacy hooks ────────────────────────────────────────────────────────────
@@ -97,6 +104,7 @@ export async function shadowAfterLegacyReply(
 ): Promise<boolean> {
   try {
     if (!setterV2Enabled(env)) return false;
+    const runtime = getV2Runtime();
     if (!runtime) {
       console.warn("[setter-v2] shadow hook: no runtime registered");
       return false;
@@ -133,6 +141,7 @@ export async function shadowAfterLegacyReply(
 
 /** Legacy hook at the entry of processSetterReply: true when the v2 runtime answered the conversation. */
 export async function delegateReplyToV2(job: Job<SetterReplyJob>, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  const runtime = getV2Runtime();
   if (!setterV2Enabled(env) || !runtime) return false;
   let engine: EngineKind;
   try {
@@ -150,6 +159,7 @@ export async function delegateReplyToV2(job: Job<SetterReplyJob>, env: Record<st
 /** dm-worker processor for the setter-shadow / setter-followup / setter-crm jobs. A no-op while the flag is off or nothing is wired. */
 export async function dispatchSetterV2Job(job: Job, env: Record<string, string | undefined> = process.env): Promise<void> {
   if (!setterV2Enabled(env)) return;
+  const runtime = getV2Runtime();
   if (!runtime) {
     console.warn(`[setter-v2] job ${job.name} ignored: no v2 runtime registered`);
     return;
