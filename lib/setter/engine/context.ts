@@ -228,6 +228,36 @@ export function clientHarnessVersion(harness: EffectiveHarness): number | null {
   return harness.sources.find((s) => s.layer === "client")?.version ?? null;
 }
 
+/** Harness links (by placeholder name) that the account already sent in this thread, campaign DMs included. */
+export function alreadySentLinkNames(thread: ThreadMessage[], harness: EffectiveHarness): string[] {
+  const outgoing = thread.filter((m) => m.direction === "outgoing").map((m) => m.text ?? "");
+  return Object.entries(harness.links)
+    .filter(([, url]) => Boolean(url) && outgoing.some((text) => text.includes(url as string)))
+    .map(([name]) => name);
+}
+
+/** The person asks for the link again («pásame el enlace», «no me abre», «otra vez»). */
+const ASKS_FOR_LINK = /(enlace|link|no\s+(me\s+)?(llega|abre|funciona|carga|sale)|otra\s+vez|de\s+nuevo|p[aá]same|m[aá]ndame|env[ií]ame|d[oó]nde\s+(est[aá]|la\s+compro|lo\s+compro))/iu;
+
+/**
+ * Drops from the brief the links already sent in the thread, so the writer does not send
+ * the same guide or page twice in a row. They stay when the person asks for the link again.
+ */
+export function withoutResentLinks(brief: WriterBrief, thread: ThreadMessage[], harness: EffectiveHarness): WriterBrief {
+  if (brief.links.length === 0) return brief;
+  if (ASKS_FOR_LINK.test(pendingInboundText(thread))) return brief;
+  const sent = new Set(alreadySentLinkNames(thread, harness));
+  const bare = (name: string) => name.replace(/^\{+|\}+$/g, "");
+  const kept = brief.links.filter((name) => !sent.has(bare(name)));
+  if (kept.length === brief.links.length) return brief;
+  const dropped = brief.links.filter((name) => sent.has(bare(name))).map(bare);
+  return {
+    ...brief,
+    links: kept,
+    mustAvoid: [...brief.mustAvoid, `No vuelvas a mandar ni a prometer ${dropped.join(", ")}: ya se lo mandaste en esta conversación.`],
+  };
+}
+
 /** Whether any bubble carries one of the harness's links (the legacy `linkSent` column). */
 export function carriesHarnessLink(bubbles: string[], harness: EffectiveHarness): boolean {
   const urls = Object.values(harness.links).filter(Boolean);
@@ -359,8 +389,9 @@ export async function resolveBooking(decision: OrchestratorDecision, harness: Ef
 export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<WriteResult> {
   const { harness } = args;
   const decision = await resolveBooking(args.decision, harness, deps.calendarFor ? deps.calendarFor(harness) : deps.ports.calendar);
-  const brief = decision.brief;
-  if (!brief) throw new TurnFailure("brief_missing", `La acción ${decision.nextAction} necesita un brief y no lo trae.`);
+  const planned = decision.brief;
+  if (!planned) throw new TurnFailure("brief_missing", `La acción ${decision.nextAction} necesita un brief y no lo trae.`);
+  const brief = withoutResentLinks(planned, args.thread, harness);
 
   const input: WriterInput = { brief, recent: args.thread.slice(-WRITER_RECENT_MESSAGES), ownerName: harness.client.ownerName };
   const ctx: SpecialistCtx = { harness, llm: deps.ports.llm, lessons: args.lessons, accountKey: args.accountKey };
