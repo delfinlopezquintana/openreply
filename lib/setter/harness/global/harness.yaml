@@ -232,7 +232,8 @@ rules:
       urgent: true
     - id: minor
       when: Es menor de edad o lo parece por lo que cuenta (instituto, sus padres no le dejan, dice su edad).
-      message: null
+      # Mismo texto que safety.minorText (es-ES): lo detecte la red de seguridad o el orquestador, recibe lo mismo.
+      message: "Gracias por contármelo y por la confianza. Lo que ofrezco por aquí es solo para mayores de edad, así que no te puedo acompañar en esto, pero lo que sientes importa: háblalo con alguien de confianza, en casa o en el instituto. Cuídate mucho."
       urgent: false
     - id: asks_if_ai
       when: Pregunta si habla con un bot, una IA o una persona.
