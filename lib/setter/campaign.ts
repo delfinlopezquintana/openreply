@@ -1,8 +1,18 @@
 import { prisma } from "@/lib/db/client";
 import type { Prisma } from "@/app/generated/prisma/client";
-import { getSetterConfig, setterActiveFor } from "./config";
+import { getSetterConfig, setterActiveFor, setterListedFor } from "./config";
 import { dmLink, sendAlert } from "./alert";
 import { recordOpened } from "./stages";
+
+/**
+ * An account run only by setter v2 (engine V2, no legacy prompt) is still "setter on":
+ * the legacy check alone would leave its campaign conversations unregistered.
+ */
+async function v2SetterOn(accountId: string, username: string, config: ReturnType<typeof getSetterConfig>): Promise<boolean> {
+  if (process.env.SETTER_V2_ENABLED !== "true" || !setterListedFor(username, config)) return false;
+  const settings = await prisma.setterAccountSettings.findUnique({ where: { instagramAccountId: accountId }, select: { engine: true } });
+  return settings?.engine === "V2";
+}
 
 /** The campaign option: wait for a written reply and let the setter take it. */
 export function handsOverToSetter(automation: {
@@ -56,7 +66,7 @@ export async function registerCampaignHandover({
   try {
     if (account.provider !== "ZERNIO") return false;
     const config = getSetterConfig(account.username);
-    if (!setterActiveFor(account.username, config)) return false;
+    if (!setterActiveFor(account.username, config) && !(await v2SetterOn(account.id, account.username, config))) return false;
 
     const where = { instagramAccountId_participantId: { instagramAccountId: account.id, participantId } };
     const opening = {
