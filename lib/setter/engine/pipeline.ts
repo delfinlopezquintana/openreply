@@ -28,6 +28,7 @@ import type { ThreadMessage } from "../thread";
 import {
   breakdownEntries,
   buildForcedDecision,
+  confirmWaitlistContact,
   buildTurnRecord,
   engineKindFor,
   followUpJobId,
@@ -224,8 +225,10 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
     leadAskedForCall: leadAskedForCall(inboundText),
     takeover: isTakeover(state, thread),
   });
+  const confirmed = confirmWaitlistContact(policy.decision, state, inboundText, deps.extractContact);
+  if (confirmed.changed) policy.overrides.push({ code: "contact_confirmed_reply", detail: "Acaba de dar sus datos para la lista de espera: se le contesta confirmándolo (REPLY)." });
   const decision = normalizeFollowUp({
-    decision: policy.decision,
+    decision: confirmed.decision,
     harness,
     thread,
     now: env.now,

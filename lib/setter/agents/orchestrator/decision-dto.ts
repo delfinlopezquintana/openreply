@@ -72,7 +72,7 @@ export const OrchestratorDecisionDtoSchema = z.object({
   bookingEmail: z.string(),
   followUpHours: z
     .number()
-    .describe("Solo con SCHEDULE_FOLLOWUP o SEND_BOOKING_LINK: horas de espera antes del recordatorio. 0 si no hay recordatorio."),
+    .describe("Con SCHEDULE_FOLLOWUP, SEND_BOOKING_LINK o REPLY: horas de espera antes del recordatorio. 0 si no hay recordatorio."),
   followUpGoal: z.string().describe("Qué debe lograr el recordatorio, en una frase. Vacío si no hay."),
   ownerNotice: z.string().describe("Aviso para quien lleva la cuenta; vacío si no hay."),
   handoffRule: z.string().describe("Con HANDOFF: el id de la regla de «Pasar a una persona del equipo» que se aplica. Vacío si no es por una regla."),
@@ -96,7 +96,7 @@ La decisión se devuelve en un formato plano. Equivalencias con lo explicado arr
 - Donde arriba dice null, aquí va cadena vacía: specialist, question y addressAs del brief, ownerNotice.
 - hasBrief es false cuando no hay mensaje que enviar (NO_REPLY, o HANDOFF/CLOSE silencioso); entonces el brief se rellena con valores vacíos y se ignora.
 - booking va en bookingAvailability, bookingTimeZone y bookingEmail (vacíos salvo con REQUEST_SLOT). La oferta de la llamada es offerId.
-- followUp va en followUpHours (0 si no hay recordatorio) y followUpGoal: el recordatorio lo escribe el redactor con ese objetivo, breve y sin presión. Vale con SCHEDULE_FOLLOWUP y también con SEND_BOOKING_LINK (recordatorio tras enviar el enlace).
+- followUp va en followUpHours (0 si no hay recordatorio) y followUpGoal: el recordatorio lo escribe el redactor con ese objetivo, breve y sin presión. Vale con SCHEDULE_FOLLOWUP, con SEND_BOOKING_LINK (recordatorio tras enviar el enlace) y con REPLY (contestas ahora y dejas un recordatorio por si no responde). SCHEDULE_FOLLOWUP significa NO escribir nada ahora: si hay que contestar ya (por ejemplo, confirmar que queda apuntada cuando acaba de dar sus datos), usa REPLY con followUpHours.
 - waitlistConsent: true solo ante un sí claro a la lista de espera o a ser contactada por correo o WhatsApp; una vez dado, sigue en true. categoryTags: [{key, value}] con las categorías del CRM (solo las permitidas), [] si no hay nada nuevo.
 - No hay campo de horas propuestas: si toca proponerlas, el sistema las añade.
 - handoffRule: con HANDOFF por una regla de la cuenta, su id exacto. Si esa regla tiene mensaje fijo, el sistema lo envía tal cual (no hace falta brief); si no tiene, el traspaso es en silencio.`;
@@ -122,7 +122,7 @@ function briefFromDto(b: OrchestratorDecisionDto["brief"]): WriterBrief {
   };
 }
 
-function followUpBrief(goal: string, addressAs: string | null): WriterBrief {
+export function followUpBrief(goal: string, addressAs: string | null): WriterBrief {
   return {
     intent: "follow_up",
     goal,

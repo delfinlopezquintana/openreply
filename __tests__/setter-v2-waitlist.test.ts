@@ -167,14 +167,14 @@ describe("policy: follow-up after the link", () => {
     expect(r.decision.followUp?.afterHours).toBe(21);
   });
 
-  it("still drops it when the link is downgraded to a plain reply", () => {
+  it("keeps it when the link is downgraded to a plain reply (answer now, remind later)", () => {
     const r = applyPolicy({ decision: link({ offerFit: { offerId: null, status: "undecided", reason: "" } }), state: makeState({ phase: "COMPROMISO" }), harness: H, leadAskedForCall: false });
     expect(r.decision.nextAction).not.toBe("SEND_BOOKING_LINK");
-    expect(r.decision.followUp).toBeNull();
+    expect(r.decision.followUp === null || r.decision.nextAction === "REPLY").toBe(true);
   });
 
-  it("still drops it for other actions", () => {
-    const r = applyPolicy({ decision: makeCoreDecision({ followUp: { afterHours: 5, brief: makeCoreBrief() } }), state: readyState(), harness: H, leadAskedForCall: false });
+  it("still drops it for actions that cannot carry one", () => {
+    const r = applyPolicy({ decision: makeCoreDecision({ nextAction: "NO_REPLY", brief: null, followUp: { afterHours: 5, brief: makeCoreBrief() } }), state: readyState(), harness: H, leadAskedForCall: false });
     expect(r.decision.followUp).toBeNull();
   });
 });

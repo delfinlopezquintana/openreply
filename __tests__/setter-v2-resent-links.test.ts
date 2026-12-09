@@ -61,3 +61,28 @@ describe("writer.questionWithLink: the link message ends with a question", () =>
     expect(validateLinkQuestion(["Aquí tienes la guía", "Cómo llegas a estas fiestas?"], ctx)).toEqual([]);
   });
 });
+
+import { confirmWaitlistContact } from "@/lib/setter/engine/context";
+import { extractContact } from "@/lib/setter/core/contact";
+import type { ConversationState, OrchestratorDecision } from "@/lib/setter/core/types";
+
+describe("she just gave her contact for the waitlist: she always gets an answer", () => {
+  const followUpOnly = { nextAction: "SCHEDULE_FOLLOWUP", brief: null, waitlistConsent: true, followUp: { afterHours: 20, brief: {} } } as unknown as OrchestratorDecision;
+  const state = { waitlist: { consentAt: "2026-12-09T05:27:55Z" } } as unknown as ConversationState;
+
+  it("SCHEDULE_FOLLOWUP becomes REPLY confirming, and the reminder stays", () => {
+    const out = confirmWaitlistContact(followUpOnly, state, "mi email es ana@gmail.com y +34 612 345 678", extractContact);
+    expect(out.changed).toBe(true);
+    expect(out.decision.nextAction).toBe("REPLY");
+    expect(out.decision.brief?.intent).toBe("reply");
+    expect(out.decision.followUp?.afterHours).toBe(20);
+  });
+  it("without contact in her message nothing changes", () => {
+    expect(confirmWaitlistContact(followUpOnly, state, "vale gracias", extractContact).changed).toBe(false);
+  });
+  it("without waitlist consent nothing changes", () => {
+    const noConsent = { ...followUpOnly, waitlistConsent: false } as OrchestratorDecision;
+    const fresh = { waitlist: { consentAt: null } } as unknown as ConversationState;
+    expect(confirmWaitlistContact(noConsent, fresh, "ana@gmail.com", extractContact).changed).toBe(false);
+  });
+});

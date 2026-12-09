@@ -268,6 +268,43 @@ export function withLinkQuestion(brief: WriterBrief, harness: EffectiveHarness):
   return { ...brief, question: intent };
 }
 
+/**
+ * She has just written her e-mail or phone after saying yes to the waitlist: she always gets
+ * an answer confirming it. A SCHEDULE_FOLLOWUP / NO_REPLY (silence now) becomes REPLY; a
+ * reminder the orchestrator planned stays.
+ */
+export function confirmWaitlistContact(
+  decision: OrchestratorDecision,
+  state: ConversationState,
+  inboundText: string,
+  extract: ((text: string) => { email?: string; phone?: string }) | undefined
+): { decision: OrchestratorDecision; changed: boolean } {
+  if (!extract || (decision.nextAction !== "SCHEDULE_FOLLOWUP" && decision.nextAction !== "NO_REPLY")) return { decision, changed: false };
+  const consent = decision.waitlistConsent === true || Boolean(state.waitlist?.consentAt);
+  const got = extract(inboundText);
+  if (!consent || (!got.email && !got.phone)) return { decision, changed: false };
+  const goal = "Confirmar en una frase corta y cálida que ya queda apuntada a la lista de espera y que la avisarás la primera.";
+  const brief: WriterBrief = decision.brief
+    ? { ...decision.brief, intent: "reply", question: null, links: [] }
+    : {
+        intent: "reply",
+        goal,
+        acknowledge: "",
+        keyPoints: [goal],
+        question: null,
+        facts: [],
+        links: [],
+        slots: [],
+        nameAction: "none",
+        addressAs: null,
+        greeting: "none",
+        tone: "breve, cercano y alegre",
+        maxBubbles: 1,
+        mustAvoid: ["No volver a mandar enlaces", "No hacer preguntas", "No repetir lo que ya se dijo"],
+      };
+  return { decision: { ...decision, nextAction: "REPLY", brief }, changed: true };
+}
+
 /** Whether any bubble carries one of the harness's links (the legacy `linkSent` column). */
 export function carriesHarnessLink(bubbles: string[], harness: EffectiveHarness): boolean {
   const urls = Object.values(harness.links).filter(Boolean);

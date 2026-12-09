@@ -334,6 +334,12 @@ describe("applyPolicy: action must be allowed in the phase", () => {
     });
     const r = run(d);
     expect(r.decision.booking).toBeNull();
+    // REPLY may keep a reminder (answer now, remind later); other actions drop it.
+    expect(r.decision.followUp?.afterHours ?? null).toBe(r.decision.nextAction === "REPLY" ? 5 : null);
+  });
+
+  it("drops the follow-up for actions that cannot carry one (NO_REPLY)", () => {
+    const r = run(makeDecision({ nextAction: "NO_REPLY", brief: null, followUp: { afterHours: 5, brief: makeBrief() } }));
     expect(r.decision.followUp).toBeNull();
   });
 });

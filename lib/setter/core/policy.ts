@@ -249,7 +249,8 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
   if (decision.nextAction !== "REQUEST_SLOT" && decision.booking !== null) decision.booking = null;
   // A follow-up only makes sense with SCHEDULE_FOLLOWUP, or after the link went out (SEND_BOOKING_LINK:
   // a reminder to ask what she thought / invite her to the waitlist). It is still clamped by the engine.
-  if (decision.nextAction !== "SCHEDULE_FOLLOWUP" && decision.nextAction !== "SEND_BOOKING_LINK" && decision.followUp !== null) {
+  // REPLY may also leave one: answer now and remind her later if she does not write back.
+  if (decision.nextAction !== "SCHEDULE_FOLLOWUP" && decision.nextAction !== "SEND_BOOKING_LINK" && decision.nextAction !== "REPLY" && decision.followUp !== null) {
     decision.followUp = null;
   }
 
