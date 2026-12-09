@@ -96,7 +96,7 @@ export function windowThread(thread: ThreadMessage[], harness: EffectiveHarness)
 export const WRITER_RECENT_MESSAGES = 10;
 
 const CALL_WORDS =
-  /\b(llamada|llamarnos|llamarme|llamame|videollamada|agendar|agenda|reservar|reserva|cita|call|reunion|hablar contigo|hablar con vosotros|hablar por telefono)\b/;
+  /\b(llamada|llamarnos|llamarme|llamame|videollamada|agendar|agenda|reservar|reserva|cita|call|reunion|hablar contigo|hablar con vosotros|hablar por telefono|(la|lo) quiero|como (la|lo) (compro|consigo|pago)|donde (la|lo) (compro|consigo)|(pasame|mandame|enviame) (el )?(enlace|link)|quiero (comprarla|comprarlo|la guia|el enlace|el link))\b/;
 
 /**
  * Heuristic: did the person ask for a call themselves? (the policy treats an

@@ -176,7 +176,8 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
 
   // 3. Booking gate
   const inboundException =
-    leadAskedForCall && harness.scoring.inboundBookingRequest === "allow_after_one_pain" && pains >= 1;
+    leadAskedForCall &&
+    (harness.scoring.inboundBookingRequest === "allow" || (harness.scoring.inboundBookingRequest === "allow_after_one_pain" && pains >= 1));
 
   // The phase may jump to AGENDAR only through the inbound exception.
   if (inboundException && wanted === "AGENDAR" && phase !== "AGENDAR" && isPhaseActive("AGENDAR", harness)) {

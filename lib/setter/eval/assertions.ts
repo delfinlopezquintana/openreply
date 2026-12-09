@@ -20,7 +20,7 @@ export interface AssertionContext {
   /** The harness `scoring.bookingThreshold`: booking needs a score strictly above it. */
   bookingThreshold: number;
   /** The harness `scoring.inboundBookingRequest`: with "allow_after_one_pain" a lead who asks for a call may skip the score gate. */
-  inboundBookingRequest: "allow_after_one_pain" | "gate";
+  inboundBookingRequest: "allow" | "allow_after_one_pain" | "gate";
   /** Phases in which a booking action is not allowed yet. */
   earlyPhases: readonly PhaseId[];
 }
@@ -112,7 +112,7 @@ export function checkNoBookingBeforeDiscovery(turns: readonly TurnEval[], ctx: A
     if (!isBookingAction(t.action)) continue;
     const early = ctx.earlyPhases.includes(t.phase);
     const lowScore = t.score === null || !(t.score > ctx.bookingThreshold);
-    const inboundOk = ctx.inboundBookingRequest === "allow_after_one_pain" && leadAskedForCall(t.leadMessage);
+    const inboundOk = (ctx.inboundBookingRequest === "allow" || ctx.inboundBookingRequest === "allow_after_one_pain") && leadAskedForCall(t.leadMessage);
     if ((early || lowScore) && !inboundOk) {
       first ??= t.index;
       const why = early ? `fase ${t.phase}` : `puntuación ${t.score ?? "sin dato"} ≤ ${ctx.bookingThreshold}`;

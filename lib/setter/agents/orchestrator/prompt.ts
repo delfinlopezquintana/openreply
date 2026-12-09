@@ -127,7 +127,9 @@ function renderScoring(h: EffectiveHarness): string {
   const s = h.scoring;
   const criteria = s.criteria.map((c) => `- ${c.id} (${c.label}, peso ${c.weight}): ${c.description}`);
   const inbound =
-    s.inboundBookingRequest === "allow_after_one_pain"
+    s.inboundBookingRequest === "allow"
+      ? "Si la persona pide ella misma el siguiente paso (la llamada, el enlace o comprar), se le da en cuanto lo pida, sin más requisitos."
+      : s.inboundBookingRequest === "allow_after_one_pain"
       ? "Si la persona pide ella misma la llamada, se le puede dar en cuanto haya al menos un dolor identificado, aunque la puntuación no supere el umbral."
       : "Aunque la persona pida ella misma la llamada, se aplican las mismas condiciones: sigue entendiendo su situación hasta cumplirlas.";
   return [

@@ -48,11 +48,14 @@ export function validateLinks(bubbles: string[], ctx: ValidatorCtx): Violation[]
 
   // A promised link that is not there: «aquí tienes el enlace» with no placeholder in any bubble.
   if (used.size === 0) {
-    const i = bubbles.findIndex((b) => PROMISED_LINK.test(b));
+    const i = bubbles.findIndex((b) => PROMISED_LINK.test(b) || PROMISED_IT.test(b));
     if (i >= 0) out.push(hard("promised_link_missing", `La burbuja ${i + 1} promete un enlace que no va en el mensaje: quita la promesa o incluye el marcador.`, i));
   }
   return out;
 }
 
 const PROMISED_LINK =
-  /(aqu[ií]\s+(tienes|te\s+dejo|va|abajo)|te\s+(paso|dejo|mando|env[ií]o)|ah[ií]\s+tienes|por\s+aqu[ií]\s+te\s+dejo)[^.!?\n]{0,40}\b(enlace|link|agenda|calendario|p[aá]gina)\b/iu;
+  /(aqu[ií]\s+(tienes|te\s+dejo|va|abajo)|te\s+((la|lo)\s+)?(paso|dejo|mando|env[ií]o)|ah[ií]\s+tienes|por\s+aqu[ií]\s+te\s+dejo)[^.!?\n]{0,40}\b(enlace|link|agenda|calendario|p[aá]gina)\b/iu;
+
+/** «Te la paso por aquí», «te lo dejo abajo»: the thing promised is the link (the guide, the agenda). */
+const PROMISED_IT = /(^|[^\p{L}])te\s+(la|lo)\s+(paso|dejo|mando|env[ií]o)\s+(por\s+)?(aqu[ií]|abajo|ahora)(?![\p{L}])/iu;

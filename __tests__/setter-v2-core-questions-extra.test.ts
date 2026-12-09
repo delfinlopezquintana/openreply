@@ -95,3 +95,17 @@ describe("promised link that is not there", () => {
     expect(validateLinks(["Te paso a contar cómo lo hago yo"], ctx())).toEqual([]);
   });
 });
+
+import { leadAskedForCall } from "@/lib/setter/engine/context";
+
+describe("purchase intent counts as asking for the next step", () => {
+  it.each(["Sí la quiero", "cómo la compro?", "pásame el enlace", "quiero comprarla"])("«%s»", (t) => {
+    expect(leadAskedForCall(t)).toBe(true);
+  });
+  it("ordinary messages do not", () => {
+    expect(leadAskedForCall("me cuesta sacar tiempo")).toBe(false);
+  });
+  it("«te la paso por aquí» without a link is a promised link", () => {
+    expect(validateLinks(["Genial!! Te la paso por aquí, se paga con tarjeta"], ctx()).map((x) => x.code)).toContain("promised_link_missing");
+  });
+});
