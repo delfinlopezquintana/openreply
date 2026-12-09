@@ -172,7 +172,7 @@ describe("reads", () => {
     const { m, prisma } = makePrisma();
     const store = createPrismaStore(prisma, DB_NULL);
     m.setterAccountSettings.findUnique.mockResolvedValue({ id: "x", instagramAccountId: "acc", clientKey: "nahum", engine: "SHADOW", pinnedHarnessVersion: 2, crmEnabled: true, canaryNewConversations: false });
-    expect(await store.loadAccountSettings("acc")).toEqual({ instagramAccountId: "acc", clientKey: "nahum", engine: "SHADOW", pinnedHarnessVersion: 2, crmEnabled: true, canaryNewConversations: false });
+    expect(await store.loadAccountSettings("acc")).toEqual({ instagramAccountId: "acc", clientKey: "nahum", engine: "SHADOW", pinnedHarnessVersion: 2, crmEnabled: true, canaryNewConversations: false, canarySince: null });
     m.setterHarnessVersion.findFirst.mockResolvedValue({ id: "h", clientKey: "nahum", version: 3, hash: "x", content: {}, active: true, createdAt: new Date(0), sourcePath: null, notes: null });
     expect(await store.loadActiveHarnessVersion("nahum")).toMatchObject({ version: 3, active: true });
     m.setterHarnessVersion.findUnique.mockResolvedValue(null);

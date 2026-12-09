@@ -581,6 +581,8 @@ model SetterAccountSettings {
   crmEnabled             Boolean      @default(false)
   /// When true, v2 takes only conversations that start now; the open ones stay on legacy.
   canaryNewConversations Boolean      @default(false)
+  /// When the canary started: conversations created from then on count as new (campaigns create them before the first reply).
+  canarySince            DateTime?
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 }

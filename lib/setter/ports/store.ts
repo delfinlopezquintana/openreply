@@ -19,6 +19,8 @@ export interface AccountSettingsRow {
   pinnedHarnessVersion: number | null;
   crmEnabled: boolean;
   canaryNewConversations: boolean;
+  /** When the canary started; conversations created since then are "new". Null = only conversations without a row are new. */
+  canarySince?: Date | null;
 }
 
 /** SetterHarnessVersion row; `content` is a HarnessLayer (unvalidated JSON). */

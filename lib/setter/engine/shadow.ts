@@ -172,6 +172,12 @@ export async function dispatchSetterV2Job(job: Job, env: Record<string, string |
 
 // ─── Runtime over EngineDeps ─────────────────────────────────────────────────
 
+/** New for the canary: no row yet, or a row created since the canary started (campaigns create it before the reply). */
+export function isNewForCanary(record: { createdAt: Date } | null, settings: { canarySince?: Date | null }): boolean {
+  if (!record) return true;
+  return settings.canarySince != null && record.createdAt.getTime() >= new Date(settings.canarySince).getTime();
+}
+
 export function isFinalAttempt(job: Pick<Job, "attemptsMade" | "opts">): boolean {
   return job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
 }
@@ -215,7 +221,7 @@ export function createV2Runtime(options: V2RuntimeOptions): V2Runtime {
       return engineFor({
         settings,
         conversationPinned: pinnedEngineFromState(state),
-        isNewConversation: !record,
+        isNewConversation: isNewForCanary(record, settings),
         globalV2Enabled: setterV2Enabled(options.env ?? process.env),
       });
     },

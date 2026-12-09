@@ -357,6 +357,7 @@ export function createPrismaStore(prisma: StorePrisma, dbNull: DbNull): StorePor
             pinnedHarnessVersion: row.pinnedHarnessVersion,
             crmEnabled: row.crmEnabled,
             canaryNewConversations: row.canaryNewConversations,
+            canarySince: row.canarySince ?? null,
           }
         : null;
     },

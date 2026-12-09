@@ -52,3 +52,19 @@ describe("pinnedEngineFromState / setterV2Enabled", () => {
     expect(setterV2Enabled({})).toBe(false);
   });
 });
+
+import { isNewForCanary } from "@/lib/setter/engine/shadow";
+
+describe("canary: what counts as a new conversation", () => {
+  const since = new Date("2026-12-09T02:00:00Z");
+  it("no row yet is new", () => {
+    expect(isNewForCanary(null, { canarySince: since })).toBe(true);
+  });
+  it("a row a campaign created after the canary started is new", () => {
+    expect(isNewForCanary({ createdAt: new Date("2026-12-09T03:00:00Z") }, { canarySince: since })).toBe(true);
+  });
+  it("a conversation that was already open stays old", () => {
+    expect(isNewForCanary({ createdAt: new Date("2026-12-08T20:00:00Z") }, { canarySince: since })).toBe(false);
+    expect(isNewForCanary({ createdAt: new Date("2026-12-09T03:00:00Z") }, { canarySince: null })).toBe(false);
+  });
+});

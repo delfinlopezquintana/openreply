@@ -417,7 +417,10 @@ async function cmdEngine(flags: Record<string, string | true>): Promise<number> 
   const crm = bool(flags.crm);
   if (crm !== undefined) change.crmEnabled = crm;
   const canary = bool(flags.canary);
-  if (canary !== undefined) change.canaryNewConversations = canary;
+  if (canary !== undefined) {
+    change.canaryNewConversations = canary;
+    change.canarySince = canary ? new Date() : null;
+  }
   if (Object.keys(change).length === 0) return 0;
 
   const clientKey = (change.clientKey as string | undefined) ?? current?.clientKey;
