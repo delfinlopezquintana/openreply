@@ -25,8 +25,8 @@ export const TEST_HARNESS: EffectiveHarness = {
     followUps: { max: 1, minHours: 20, maxHours: 22 }, canaryNewConversations: false,
   },
   models: {
-    orchestrator: { model: "claude-sonnet-5-5", effort: "medium", maxTokens: 8000 },
-    writer: { model: "claude-opus-5-5", effort: "medium", maxTokens: 4000 },
+    orchestrator: { model: "claude-opus-5-5", effort: "medium", maxTokens: 8000 },
+    writer: { model: "claude-sonnet-5-5", effort: "medium", maxTokens: 4000 },
     judge: { model: "claude-sonnet-5-5", effort: "low", maxTokens: 2000 },
     pricing: {
       "claude-sonnet-5-5": { inputPerMTok: 3, outputPerMTok: 15 },

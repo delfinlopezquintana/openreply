@@ -60,3 +60,22 @@ describe("repeated questions", () => {
     expect(previousQuestions(thread)).toEqual(["qué te gustaría mejorar?"]);
   });
 });
+
+import { trimExtraQuestions } from "@/lib/setter/core/validators/index";
+
+describe("trimExtraQuestions (last-resort, deterministic)", () => {
+  it("keeps only the closing question (the case Sonnet produced)", () => {
+    const out = trimExtraQuestions(
+      ["Qué bonito, meditar casi cada mañana es un hábito precioso✨", "Y cuál es tu objetivo en los próximos meses? Cómo te gustaría vivir tus días?"],
+      1
+    );
+    expect(out).toEqual(["Qué bonito, meditar casi cada mañana es un hábito precioso✨", "Cómo te gustaría vivir tus días?"]);
+  });
+  it("drops a bubble that was only an extra question", () => {
+    expect(trimExtraQuestions(["Desde cuándo te pasa?", "Te entiendo !!!", "Y qué has probado?"], 1)).toEqual(["Te entiendo !!!", "Y qué has probado?"]);
+  });
+  it("leaves messages within the limit untouched", () => {
+    const b = ["Te entiendo !!!", "Qué has probado?"];
+    expect(trimExtraQuestions(b, 1)).toBe(b);
+  });
+});

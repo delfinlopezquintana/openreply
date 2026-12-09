@@ -32,7 +32,7 @@ const full: OrchestratorDecision = {
 describe("orchestrator decision DTO", () => {
   it("round-trips the domain decision", () => {
     const back = decisionFromDto(OrchestratorDecisionDtoSchema.parse(decisionToDto(full)));
-    expect(OrchestratorDecisionSchema.parse(back)).toEqual(full);
+    expect(OrchestratorDecisionSchema.parse(back)).toEqual({ ...full, handoffRuleId: null });
   });
 
   it("maps empty strings / 0 / hasBrief=false to nulls", () => {
@@ -57,5 +57,24 @@ describe("orchestrator decision DTO", () => {
     const j = JSON.stringify(z.toJSONSchema(OrchestratorDecisionDtoSchema));
     expect((j.match(/anyOf/g) ?? []).length).toBe(0);
     expect((j.match(/"type":"object"/g) ?? []).length).toBeLessThanOrEqual(4);
+  });
+});
+
+import { fixedHandoffMessage } from "@/lib/setter/engine/context";
+import { makeTestHarness } from "./fixtures/setter-v2-harness";
+
+describe("hand-off under a harness rule", () => {
+  const h = makeTestHarness();
+  it("carries the rule id through the DTO only for HANDOFF", () => {
+    const dto = { ...decisionToDto(full), nextAction: "HANDOFF" as const, handoffRule: "asks_if_ai" };
+    expect(decisionFromDto(dto).handoffRuleId).toBe("asks_if_ai");
+    expect(decisionFromDto({ ...dto, nextAction: "REPLY" as const }).handoffRuleId).toBeNull();
+  });
+  it("sends the rule's fixed text, hands off silently when it has none, falls back to the writer otherwise", () => {
+    const d = { ...full, nextAction: "HANDOFF" as const };
+    expect(fixedHandoffMessage({ ...d, handoffRuleId: "asks_if_ai" }, h)).toBe("Me ayudo de un asistente con IA, pero leo todas las conversaciones");
+    expect(fixedHandoffMessage({ ...d, handoffRuleId: "minor" }, h)).toBeNull();
+    expect(fixedHandoffMessage({ ...d, handoffRuleId: "no_existe" }, h)).toBeUndefined();
+    expect(fixedHandoffMessage({ ...d, nextAction: "REPLY", handoffRuleId: "asks_if_ai" }, h)).toBeUndefined();
   });
 });

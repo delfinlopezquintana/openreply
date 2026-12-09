@@ -124,6 +124,16 @@ export function countFollowUpsSent(thread: ThreadMessage[], gapMs = 30 * 60_000)
 /** Actions whose message must come from the writer (they need a brief). */
 export const WRITING_ACTIONS: ReadonlySet<string> = new Set(["REPLY", "OFFER_BOOKING", "SEND_BOOKING_LINK", "PROPOSE_SLOTS"]);
 
+/**
+ * A hand-off under a harness rule: undefined = not a rule hand-off (the writer writes as usual);
+ * a string = the rule's fixed message, sent verbatim; null = the rule hands off in silence.
+ */
+export function fixedHandoffMessage(decision: OrchestratorDecision, harness: EffectiveHarness): string | null | undefined {
+  if (decision.nextAction !== "HANDOFF" || !decision.handoffRuleId) return undefined;
+  const rule = harness.rules.handoff.find((r) => r.id === decision.handoffRuleId);
+  return rule ? rule.message : undefined;
+}
+
 /** Whether the action ends in a written message: the writing actions, or any other that came with a brief. */
 export function needsWriting(decision: OrchestratorDecision): boolean {
   if (decision.nextAction === "NO_REPLY" || decision.nextAction === "SCHEDULE_FOLLOWUP") return false;
@@ -370,7 +380,10 @@ export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<Writ
     repaired = true;
     validation = deps.validateBubbles(output.bubbles, vctx);
   }
-  const bubbles = deps.finalizeBubbles(deps.sanitizeBubbles(output.bubbles, vctx), harness, { resourceUrl: args.resourceUrl });
+  // Deterministic last-resort fixes (stray emojis, an extra question…), then judge what would really go out.
+  const cleaned = deps.sanitizeBubbles(output.bubbles, vctx);
+  validation = deps.validateBubbles(cleaned, vctx);
+  const bubbles = deps.finalizeBubbles(cleaned, harness, { resourceUrl: args.resourceUrl });
   return { decision, bubbles, validation, repaired, blocked: !validation.ok };
 }
 

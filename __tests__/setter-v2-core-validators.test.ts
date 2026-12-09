@@ -420,9 +420,9 @@ describe("sanitizeBubbles", () => {
     expect(run(["a", "b", "c"], { brief: makeBrief({ maxBubbles: 2 }) })).toEqual(["a", "b"]);
   });
 
-  it("never rewrites wording: banned phrases, questions and names stay for the repair step", () => {
+  it("never rewrites wording: banned phrases and names stay for the repair step; only whole extra questions go", () => {
     const draft = ["Excelente pregunta", "¿Qué tal? ¿Y tú?", "Carmen, mira www.x.com"];
-    expect(run(draft, { candidateName: "Carmen", brief: makeBrief({ maxBubbles: 3 }) })).toEqual(draft);
+    expect(run(draft, { candidateName: "Carmen", brief: makeBrief({ maxBubbles: 3 }) })).toEqual(["Excelente pregunta", "¿Y tú?", "Carmen, mira www.x.com"]);
   });
 
   it("is idempotent", () => {

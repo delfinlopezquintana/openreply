@@ -37,6 +37,7 @@ import {
   isTakeover,
   legacyPatchFor,
   needsWriting,
+  fixedHandoffMessage,
   normalizeFollowUp,
   pendingInboundText,
   recordUsage,
@@ -231,6 +232,13 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
     windowMarginMs: env.opts.windowMarginMs,
   });
   const base = { score: policy.score, overrides: policy.overrides, safety: null };
+
+  // A hand-off under a harness rule sends that rule's fixed text, never a model's version of it.
+  const fixedHandoff = fixedHandoffMessage(decision, harness);
+  if (fixedHandoff !== undefined) {
+    const bubbles = fixedHandoff ? deps.finalizeBubbles([fixedHandoff], harness) : [];
+    return { ...base, decision: { ...decision, brief: null }, bubbles, validation: OK, repaired: false, brief: null };
+  }
 
   if (!needsWriting(decision)) {
     if (WRITING_ACTIONS.has(decision.nextAction)) {

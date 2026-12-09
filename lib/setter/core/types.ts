@@ -224,6 +224,8 @@ export const OrchestratorDecisionSchema = z.object({
   rollingSummary: z
     .string()
     .describe("Resumen actualizado de toda la conversación hasta ahora (máx. unas 150 palabras), para el próximo turno. Sustituye al anterior."),
+  /** With HANDOFF: the harness rule (rules.handoff[].id) that applies; its fixed message, if any, is sent verbatim. */
+  handoffRuleId: z.string().nullable().optional(),
 });
 export type OrchestratorDecision = z.infer<typeof OrchestratorDecisionSchema>;
 

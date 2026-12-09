@@ -17,7 +17,7 @@ import { bubbleCap, validateLength } from "./length";
 import { validateLinks } from "./links";
 import { validateName } from "./name";
 import { validatePhrases } from "./phrases";
-import { validateQuestions } from "./questions";
+import { countQuestions, validateQuestions } from "./questions";
 import { validateRepeatedQuestion } from "./repeat";
 import { validateThirdPerson } from "./third-person";
 import { hard, type Validator, type ValidatorCtx } from "./types";
@@ -61,9 +61,30 @@ function collapseWhitespace(text: string): string {
     .trim();
 }
 
+/**
+ * Too many questions: drop the earlier question sentences, keep the last ones (the one
+ * that closes the message). Whole sentences only; no word is rewritten.
+ */
+export function trimExtraQuestions(bubbles: string[], max: number): string[] {
+  let extra = countQuestions(bubbles) - Math.max(0, Math.floor(max));
+  if (extra <= 0) return bubbles;
+  const out: string[] = [];
+  for (const bubble of bubbles) {
+    let text = bubble;
+    // Raw question sentences, with their opening "¿" and leading spaces.
+    for (const q of bubble.match(/[^.!?\n¡]*\?+/g) ?? []) {
+      if (extra <= 0) break;
+      text = text.replace(q, " ");
+      extra--;
+    }
+    out.push(collapseWhitespace(text.replace(/^[\s,;:]+/, "")));
+  }
+  return out.filter((b) => /[\p{L}\p{N}]/u.test(b));
+}
+
 export function sanitizeBubbles(bubbles: string[], ctx: ValidatorCtx): string[] {
   const cleaned = bubbles
     .map((b) => collapseWhitespace(removeMarkdown(stripDisallowedEmojis(b, ctx.harness))))
     .filter((b) => b.length > 0);
-  return cleaned.slice(0, bubbleCap(ctx));
+  return trimExtraQuestions(cleaned, ctx.harness.writer.maxQuestions).slice(0, bubbleCap(ctx));
 }

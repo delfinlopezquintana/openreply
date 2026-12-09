@@ -25,8 +25,8 @@ describe("global layer", () => {
     expect(g.runtime?.debounceMs).toBe(60000);
     expect(g.runtime?.typing).toEqual({ charsPerSecond: 5, minMs: 2500, maxMs: 40000, jitter: 0.15 });
     expect(g.runtime?.followUps).toEqual({ max: 1, minHours: 20, maxHours: 22 });
-    expect(g.models?.orchestrator).toEqual({ model: "claude-sonnet-5-5", effort: "medium", maxTokens: 8000 });
-    expect(g.models?.writer).toEqual({ model: "claude-opus-5-5", effort: "medium", maxTokens: 4000 });
+    expect(g.models?.orchestrator).toEqual({ model: "claude-opus-5-5", effort: "medium", maxTokens: 8000 });
+    expect(g.models?.writer).toEqual({ model: "claude-sonnet-5-5", effort: "medium", maxTokens: 4000 });
     expect(g.cache?.ttl).toBe("1h");
     expect(g.phases?.map((p) => p.id)).toEqual([...PHASE_IDS]);
     expect(g.scoring?.criteria?.map((c) => c.id)).toEqual(["pain_intensity", "desire_clarity", "urgency", "offer_fit", "openness", "engagement"]);

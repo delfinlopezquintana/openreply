@@ -252,7 +252,7 @@ describe("orchestratorSpecialist", () => {
     expect(res.usage[0].agent).toBe("orchestrator");
     const req = llm.calls[0];
     expect(req.agent).toBe("orchestrator");
-    expect(req.model).toBe("claude-sonnet-5-5");
+    expect(req.model).toBe("claude-opus-5-5");
     expect(req.effort).toBe("medium");
     expect(req.maxTokens).toBe(8000);
     expect(req.schema).toBe(OrchestratorDecisionDtoSchema);
@@ -359,7 +359,7 @@ describe("dmWriterSpecialist", () => {
     expect(res.usage[0].agent).toBe("writer");
     const req = llm.calls[0];
     expect(req.agent).toBe("writer");
-    expect(req.model).toBe("claude-opus-5-5");
+    expect(req.model).toBe("claude-sonnet-5-5");
     expect(req.maxTokens).toBe(4000);
     expect(req.system).toHaveLength(2);
     expect(dmWriterSpecialist.agent).toBe("writer");
@@ -385,7 +385,7 @@ describe("repairWriterOutput", () => {
     expect(res.usage[0].agent).toBe("repair");
     expect(llm.calls).toHaveLength(1);
     expect(llm.calls[0].agent).toBe("repair");
-    expect(llm.calls[0].model).toBe("claude-opus-5-5");
+    expect(llm.calls[0].model).toBe("claude-sonnet-5-5");
     expect(llm.calls[0].system).toEqual(buildWriterSystem(H, "Lección Y"));
   });
 

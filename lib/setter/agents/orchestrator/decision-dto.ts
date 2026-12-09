@@ -73,6 +73,7 @@ export const OrchestratorDecisionDtoSchema = z.object({
   followUpHours: z.number().describe("Solo con SCHEDULE_FOLLOWUP: horas de espera antes del recordatorio. 0 si no hay recordatorio."),
   followUpGoal: z.string().describe("Qué debe lograr el recordatorio, en una frase. Vacío si no hay."),
   ownerNotice: z.string().describe("Aviso para quien lleva la cuenta; vacío si no hay."),
+  handoffRule: z.string().describe("Con HANDOFF: el id de la regla de «Pasar a una persona del equipo» que se aplica. Vacío si no es por una regla."),
   reason: z.string(),
   rollingSummary: z.string(),
 });
@@ -88,7 +89,8 @@ La decisión se devuelve en un formato plano. Equivalencias con lo explicado arr
 - hasBrief es false cuando no hay mensaje que enviar (NO_REPLY, o HANDOFF/CLOSE silencioso); entonces el brief se rellena con valores vacíos y se ignora.
 - booking va en bookingAvailability, bookingTimeZone y bookingEmail (vacíos salvo con REQUEST_SLOT). La oferta de la llamada es offerId.
 - followUp va en followUpHours (0 si no hay recordatorio) y followUpGoal: el recordatorio lo escribe el redactor con ese objetivo, breve y sin presión.
-- No hay campo de horas propuestas: si toca proponerlas, el sistema las añade.`;
+- No hay campo de horas propuestas: si toca proponerlas, el sistema las añade.
+- handoffRule: con HANDOFF por una regla de la cuenta, su id exacto. Si esa regla tiene mensaje fijo, el sistema lo envía tal cual (no hace falta brief); si no tiene, el traspaso es en silencio.`;
 
 const orNull = (s: string): string | null => (s.trim() === "" ? null : s.trim());
 
@@ -163,6 +165,7 @@ export function decisionFromDto(dto: OrchestratorDecisionDto): OrchestratorDecis
     ownerNotice: orNull(dto.ownerNotice),
     reason: dto.reason,
     rollingSummary: dto.rollingSummary,
+    handoffRuleId: dto.nextAction === "HANDOFF" ? orNull(dto.handoffRule) : null,
   };
 }
 
@@ -214,6 +217,7 @@ export function decisionToDto(d: OrchestratorDecision): OrchestratorDecisionDto 
     followUpHours: d.followUp?.afterHours ?? 0,
     followUpGoal: d.followUp?.brief.goal ?? "",
     ownerNotice: d.ownerNotice ?? "",
+    handoffRule: d.handoffRuleId ?? "",
     reason: d.reason,
     rollingSummary: d.rollingSummary,
   };
