@@ -13,7 +13,7 @@
  */
 
 import { useI18n } from "@/lib/i18n/provider";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import PostPicker from "@/components/post-picker";
@@ -374,6 +374,23 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     }
   }, [mode]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // A new campaign on an account where the AI setter is live starts with an
+  // opening question that hands the reply over to the setter (once, before the
+  // user touches anything; a CSV import keeps its own rows).
+  const setterDefaultsApplied = useRef(false);
+  useEffect(() => {
+    if (mode !== "new" || setterDefaultsApplied.current || importQueue) return;
+    const account = accounts.find((a) => a.id === selectedAccountId);
+    if (!account) return;
+    setterDefaultsApplied.current = true;
+    if (!account.setterLive) return;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setOpeningDmEnabled(true);
+    setOpeningDmAwaitReply(true);
+    setOpeningDmHandToSetter(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [mode, accounts, selectedAccountId, importQueue]);
 
   const username =
     accounts.find((a) => a.id === selectedAccountId)?.username ?? "yourbrand";

@@ -8,6 +8,7 @@ import {
   normalizeTopKeywords,
   summarizeDmStatuses,
 } from "@/lib/tracking/analytics";
+import { setterTakesCampaignsFor } from "@/lib/setter/campaign";
 
 export async function GET(request: NextRequest) {
   const workspaceId = await getCurrentWorkspaceId();
@@ -200,6 +201,11 @@ export async function GET(request: NextRequest) {
     user?.email?.split("@")[0] ||
     null;
 
+  // New campaigns start with the setter hand-over on where the setter is live.
+  const accountsWithSetter = await Promise.all(
+    instagramAccounts.map(async (a) => ({ ...a, setterLive: await setterTakesCampaignsFor(a) }))
+  );
+
   return NextResponse.json({
     success: true,
     data: {
@@ -207,7 +213,7 @@ export async function GET(request: NextRequest) {
       contactsCount: contactRows.length,
       workspace,
       instagramAccount,
-      instagramAccounts,
+      instagramAccounts: accountsWithSetter,
       selectedInstagramAccountId: selectedAccountId,
       totalAutomations,
       activeAutomations,

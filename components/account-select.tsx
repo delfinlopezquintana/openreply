@@ -8,6 +8,8 @@ export interface AccountOption {
   username: string;
   instagramId: string;
   name?: string | null;
+  /** The AI setter takes this account's campaign replies (new campaigns start with the hand-over on). */
+  setterLive?: boolean;
 }
 
 interface AccountSelectProps {

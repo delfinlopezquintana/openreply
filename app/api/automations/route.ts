@@ -19,6 +19,7 @@ import {
   canManageWorkspace,
   getCurrentWorkspaceContext,
 } from "@/lib/workspace-access";
+import { setterTakesCampaignsFor } from "@/lib/setter/campaign";
 
 // This list is read-your-writes (created/imported campaigns must show up
 // immediately), so never cache it at the route or CDN layer.
@@ -42,7 +43,8 @@ const createAutomationSchema = z
     openingDmButtonLabel: z.string().max(64).optional().nullable(),
     openingDmAwaitReply: z.boolean().optional().default(false),
     // With openingDmAwaitReply: the AI setter takes the reply instead of the reveal.
-    openingDmHandToSetter: z.boolean().optional().default(false),
+    // Left out: on where the setter is live for the account.
+    openingDmHandToSetter: z.boolean().optional(),
     linkButtonLabel: z.string().max(20).optional().nullable(),
     requireFollow: z.boolean().optional().default(false),
     followPromptMessage: z.string().max(1000).optional().nullable(),
@@ -377,6 +379,9 @@ export async function POST(request: NextRequest) {
     .map((m) => m.trim())
     .filter(Boolean);
 
+  const handToSetter =
+    parsed.data.openingDmHandToSetter ?? (await setterTakesCampaignsFor(instagramAccount));
+
   const automation = await prisma.automation.create({
     data: {
       name: parsed.data.name,
@@ -398,8 +403,7 @@ export async function POST(request: NextRequest) {
         ? parsed.data.openingDmButtonLabel || null
         : null,
       openingDmAwaitReply: openingDmEnabled && parsed.data.openingDmAwaitReply,
-      openingDmHandToSetter:
-        openingDmEnabled && parsed.data.openingDmAwaitReply && parsed.data.openingDmHandToSetter,
+      openingDmHandToSetter: openingDmEnabled && parsed.data.openingDmAwaitReply && handToSetter,
       linkButtonLabel: parsed.data.linkButtonLabel || null,
       requireFollow: parsed.data.requireFollow,
       followPromptMessage: parsed.data.requireFollow

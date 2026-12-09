@@ -14,6 +14,21 @@ async function v2SetterOn(accountId: string, username: string, config: ReturnTyp
   return settings?.engine === "V2";
 }
 
+/**
+ * Whether a "hand over to the setter" campaign on this account would really be
+ * taken by the setter (same check as registerCampaignHandover). New campaigns
+ * on such an account start with the hand-over on.
+ */
+export async function setterTakesCampaignsFor(account: { id: string; username: string; provider: string }): Promise<boolean> {
+  try {
+    if (account.provider !== "ZERNIO") return false;
+    const config = getSetterConfig(account.username);
+    return setterActiveFor(account.username, config) || (await v2SetterOn(account.id, account.username, config));
+  } catch {
+    return false;
+  }
+}
+
 /** The campaign option: wait for a written reply and let the setter take it. */
 export function handsOverToSetter(automation: {
   openingDmEnabled: boolean;

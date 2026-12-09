@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   findUnique: vi.fn(),
+  settingsFindUnique: vi.fn(),
   upsert: vi.fn(),
   update: vi.fn(),
   eventCreate: vi.fn(),
@@ -14,11 +15,12 @@ vi.mock("@/lib/db/client", () => ({
     setterConversation: { findUnique: h.findUnique, upsert: h.upsert, update: h.update },
     setterEvent: { create: h.eventCreate },
     setterStageChange: { create: h.stageCreate },
+    setterAccountSettings: { findUnique: h.settingsFindUnique },
   },
 }));
 vi.mock("@/lib/setter/alert", () => ({ sendAlert: h.sendAlert, dmLink: (u: string) => `https://ig.me/m/${u}` }));
 
-import { handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
+import { handsOverToSetter, registerCampaignHandover, setterTakesCampaignsFor } from "@/lib/setter/campaign";
 
 const saved = { ...process.env };
 const account = { id: "acc1", instagramId: "ig1", username: "cuenta.b", provider: "ZERNIO" };
@@ -141,5 +143,30 @@ describe("registering a campaign conversation for the setter", () => {
   it("never throws into the campaign", async () => {
     h.findUnique.mockRejectedValue(new Error("db down"));
     await expect(registerCampaignHandover(input)).resolves.toBe(false);
+  });
+});
+
+describe("new campaigns start with the hand-over on where the setter is live", () => {
+  it("is on for a listed account with the setter set up", async () => {
+    expect(await setterTakesCampaignsFor(account)).toBe(true);
+  });
+
+  it("is on for an account run only by setter v2", async () => {
+    delete process.env.SETTER_PROMPT__CUENTA_B;
+    process.env.SETTER_V2_ENABLED = "true";
+    h.settingsFindUnique.mockResolvedValue({ engine: "V2" });
+    expect(await setterTakesCampaignsFor(account)).toBe(true);
+  });
+
+  it("is off for an account the setter does not run", async () => {
+    expect(await setterTakesCampaignsFor({ ...account, username: "otra.cuenta" })).toBe(false);
+    expect(await setterTakesCampaignsFor({ ...account, provider: "META" })).toBe(false);
+  });
+
+  it("is off when v2 is not on for the account", async () => {
+    delete process.env.SETTER_PROMPT__CUENTA_B;
+    process.env.SETTER_V2_ENABLED = "true";
+    h.settingsFindUnique.mockResolvedValue({ engine: "SHADOW" });
+    expect(await setterTakesCampaignsFor(account)).toBe(false);
   });
 });
