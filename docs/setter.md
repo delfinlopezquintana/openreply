@@ -229,8 +229,8 @@ El setter de arriba (`brain.ts`, `worker.ts`…) es el **antiguo (legacy)** y si
 
 Dos agentes por turno:
 
-- **Orquestador** (Sonnet, `claude-sonnet-5-5`): lee la conversación entera y devuelve una decisión estructurada: fase, puntuación, hechos nuevos (dolores, deseos, objeciones), nombre, siguiente acción y un **brief** exacto para el redactor.
-- **Redactor** (Opus, `claude-opus-5-5`): escribe las burbujas del DM con la voz exacta del cliente a partir del brief. Un validador comprueba las burbujas (una pregunta, emojis permitidos, frases prohibidas, longitud, enlaces) antes de enviarlas; si falla, se reparan o se usa una salida de reserva.
+- **Orquestador** (Opus, `claude-opus-5-5`): lee la conversación entera y devuelve una decisión estructurada: fase, puntuación, hechos nuevos (dolores, deseos, objeciones), nombre, siguiente acción y un **brief** exacto para el redactor.
+- **Redactor** (Sonnet, `claude-sonnet-5-5`): escribe las burbujas del DM con la voz exacta del cliente a partir del brief. Un validador comprueba las burbujas (una pregunta, emojis permitidos, frases prohibidas, longitud, enlaces) antes de enviarlas; si falla, se reparan o se usa una salida de reserva.
 
 Entre los dos hay una **política** en código (no en el prompt) que impide saltarse el embudo: no se ofrece la llamada si la puntuación no supera el umbral (por defecto 5, estrictamente mayor) o si no hay al menos un dolor y un deseo. Las fases son `CONEXION_INICIAL → DESCUBRIMIENTO → CUALIFICACION → COMPROMISO → AGENDAR`, con `OBJECIONES`, `SEGUIMIENTO`, `NURTURE`, `DESCALIFICADO` y `CERRADO` como salidas. Las acciones posibles son `REPLY`, `OFFER_BOOKING`, `SEND_BOOKING_LINK`, `PROPOSE_SLOTS`, `REQUEST_SLOT`, `HANDOFF`, `NO_REPLY`, `CLOSE` y `SCHEDULE_FOLLOWUP`.
 
@@ -322,3 +322,10 @@ Para que Meta no vea un pico de mensajes de una cuenta que antes apenas escribí
 | `SETTER_REPLY_JITTER_MIN_MS` · `_MAX_MS` | 0 · 120000 (en Vercel, que es quien encola) |
 
 Cuenta los mensajes del setter (los dos motores); los DMs automáticos de las campañas por palabra clave no entran en el cupo.
+
+## Novedades del 09/12/2026
+
+- **Traspasos en silencio (los dos motores).** Al pasar una conversación a la persona de la cuenta no se envía nada («te escribo yo en un rato» y similares no salen); solo se avisa. Excepción: crisis, que manda el 112 y el 024 sin promesas (`lib/setter/handoff-silence.ts`).
+- **Plantilla en DMs de campaña.** `runtime.templateIncludesAutomated: true` + `templatePhrase`: el setter coge las respuestas a un DM automático de campaña que lleve esa frase, sin cambiar la campaña (Eva: «Navidad en paz»).
+- **Productos pequeños.** `scoring.inboundBookingRequest: allow`: si la persona pide el siguiente paso («la quiero», «pásame el enlace», la llamada), se le da sin más requisitos. Las fases pueden permitir `SEND_BOOKING_LINK` antes de AGENDAR en la capa del cliente.
+- **Validadores nuevos.** Pregunta compuesta («desde cuándo… y qué has probado?»), pregunta repetida y enlace prometido que no va («aquí tienes el enlace» sin enlace).
