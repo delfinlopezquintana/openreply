@@ -15,6 +15,7 @@ import { validateFormat } from "./format";
 import { validateGreeting } from "./greeting";
 import { bubbleCap, validateLength } from "./length";
 import { validateLinks } from "./links";
+import { validateLinkQuestion } from "./link-question";
 import { validateName } from "./name";
 import { validatePhrases } from "./phrases";
 import { countQuestions, validateQuestions } from "./questions";
@@ -33,6 +34,7 @@ const VALIDATORS: Validator[] = [
   validateGreeting,
   validateName,
   validateLinks,
+  validateLinkQuestion,
   validateFormat,
   validateThirdPerson,
 ];

@@ -36,3 +36,28 @@ describe("links already sent in the thread are not sent again", () => {
     expect(withoutResentLinks(brief, fresh, harness)).toBe(brief);
   });
 });
+
+import { withLinkQuestion } from "@/lib/setter/engine/context";
+import { validateLinkQuestion } from "@/lib/setter/core/validators/link-question";
+
+describe("writer.questionWithLink: the link message ends with a question", () => {
+  const h = { writer: { questionWithLink: "saber cómo llega a estas fiestas" } } as unknown as EffectiveHarness;
+  const linkBrief = { intent: "send_link", question: null, links: ["GUIA"], mustAvoid: [] } as unknown as WriterBrief;
+
+  it("fills the question intent when the brief has none", () => {
+    expect(withLinkQuestion(linkBrief, h).question).toBe("saber cómo llega a estas fiestas");
+  });
+  it("keeps the orchestrator's own question", () => {
+    const b = { ...linkBrief, question: "saber qué quiere en 2027" } as WriterBrief;
+    expect(withLinkQuestion(b, h).question).toBe("saber qué quiere en 2027");
+  });
+  it("is off by default", () => {
+    const off = { writer: { questionWithLink: null } } as unknown as EffectiveHarness;
+    expect(withLinkQuestion(linkBrief, off).question).toBeNull();
+  });
+  it("a link message with no question is a hard violation", () => {
+    const ctx = { harness: h, brief: linkBrief } as never;
+    expect(validateLinkQuestion(["Aquí tienes la guía ENLACE"], ctx).map((v) => v.code)).toEqual(["missing_question_after_link"]);
+    expect(validateLinkQuestion(["Aquí tienes la guía", "Cómo llegas a estas fiestas?"], ctx)).toEqual([]);
+  });
+});

@@ -258,6 +258,16 @@ export function withoutResentLinks(brief: WriterBrief, thread: ThreadMessage[], 
   };
 }
 
+/**
+ * With `writer.questionWithLink`, the message that sends the link always ends with a question:
+ * when the orchestrator left the brief without one, the harness's question intent goes in.
+ */
+export function withLinkQuestion(brief: WriterBrief, harness: EffectiveHarness): WriterBrief {
+  const intent = harness.writer.questionWithLink;
+  if (!intent || brief.intent !== "send_link" || brief.question) return brief;
+  return { ...brief, question: intent };
+}
+
 /** Whether any bubble carries one of the harness's links (the legacy `linkSent` column). */
 export function carriesHarnessLink(bubbles: string[], harness: EffectiveHarness): boolean {
   const urls = Object.values(harness.links).filter(Boolean);
@@ -391,7 +401,7 @@ export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<Writ
   const decision = await resolveBooking(args.decision, harness, deps.calendarFor ? deps.calendarFor(harness) : deps.ports.calendar);
   const planned = decision.brief;
   if (!planned) throw new TurnFailure("brief_missing", `La acción ${decision.nextAction} necesita un brief y no lo trae.`);
-  const brief = withoutResentLinks(planned, args.thread, harness);
+  const brief = withLinkQuestion(withoutResentLinks(planned, args.thread, harness), harness);
 
   const input: WriterInput = { brief, recent: args.thread.slice(-WRITER_RECENT_MESSAGES), ownerName: harness.client.ownerName };
   const ctx: SpecialistCtx = { harness, llm: deps.ports.llm, lessons: args.lessons, accountKey: args.accountKey };

@@ -230,7 +230,7 @@ describe("harness schemas", () => {
       offers: [],
       links: {},
       resources: {},
-      writer: { maxBubbles: 3, maxWordsPerBubble: 40, maxWordsPerTurn: 90, maxQuestions: 1, emojis: { policy: "whitelist", allowed: ["🌿"] }, bannedPhrases: [], bannedPatterns: [], greetingGapHours: 12 },
+      writer: { maxBubbles: 3, maxWordsPerBubble: 40, maxWordsPerTurn: 90, maxQuestions: 1, emojis: { policy: "whitelist", allowed: ["🌿"] }, bannedPhrases: [], bannedPatterns: [], greetingGapHours: 12, questionWithLink: null },
       rules: { never: [], handoff: [], close: [], objections: [] },
       safety: { crisisLines: { "es-ES": "024" }, minorText: {}, aiDisclosure: {}, crisisKeywords: {}, minorKeywords: {} },
       texts: { orchestrator: "", writer: "", safety: "", playbook: "", voice: "", knowledge: "", examples: [] },

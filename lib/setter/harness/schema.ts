@@ -202,6 +202,11 @@ export const HarnessWriterSchema = z.object({
   bannedPatterns: z.array(str),
   /** Hours of silence after which a greeting is required again. */
   greetingGapHours: z.number(),
+  /**
+   * When set, a message that sends the offer link must end with a question; the value is the
+   * question intent used when the orchestrator left the brief without one. null = not required.
+   */
+  questionWithLink: z.string().nullable().default(null),
 });
 
 export const HarnessHandoffRuleSchema = z.object({
@@ -420,6 +425,7 @@ export const HarnessLayerSchema = z
         bannedPhrases: listPatch(str),
         bannedPatterns: listPatch(str),
         greetingGapHours: z.number(),
+        questionWithLink: z.string().nullable(),
       })
       .partial()
       .strict(),

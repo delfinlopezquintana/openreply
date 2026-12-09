@@ -65,7 +65,7 @@ export const TEST_HARNESS: EffectiveHarness = {
   links: { ENLACE_INTEGRA: "https://calendly.com/test/integra", ENLACE_ACTIVA: "https://calendar.app.google/test" },
   resources: {},
   writer: {
-    maxBubbles: 3, maxWordsPerBubble: 35, maxWordsPerTurn: 70, maxQuestions: 1,
+    maxBubbles: 3, maxWordsPerBubble: 35, maxWordsPerTurn: 70, maxQuestions: 1, questionWithLink: null,
     emojis: { policy: "whitelist", allowed: ["🙌🏻", "💪🏻", "😄", "👉🏻", "🔥"] },
     bannedPhrases: ["excelente pregunta", "estoy aquí para ayudarte", "sin prisa", "cómo lo llevas"],
     bannedPatterns: ["transforma(r)? tu vida"],
