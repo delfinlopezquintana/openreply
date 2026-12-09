@@ -105,6 +105,11 @@ export const HarnessRuntimeSchema = z.object({
   takeNewConversations: z.boolean(),
   /** Phrase of the owner's template that hands a conversation to the setter; null = not used. */
   templatePhrase: str.nullable(),
+  /**
+   * The template phrase also counts in automated sends (a campaign DM), not only in messages typed by hand.
+   * Lets the setter answer replies to a keyword campaign's link DM without changing the campaign. Default false.
+   */
+  templateIncludesAutomated: z.boolean().optional(),
   debounceMs: z.number(),
   typing: HarnessTypingSchema,
   businessHours: HarnessBusinessHoursSchema.nullable(),

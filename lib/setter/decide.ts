@@ -74,17 +74,18 @@ const SAME_SEND_MS = 30 * 60_000;
  * Whether the account's latest messages, with no answer in between, are the
  * template typed by hand plus at most MAX_TEMPLATE_FOLLOW_UPS hand-typed sends.
  */
-function openedByTemplate(thread: ThreadMessage[], phrase: string): boolean {
+function openedByTemplate(thread: ThreadMessage[], phrase: string, includeAutomated = false): boolean {
   const lastOutgoing = thread.map((m) => m.direction).lastIndexOf("outgoing");
   if (lastOutgoing < 0) return false;
   let first = lastOutgoing;
   while (first > 0 && thread[first - 1].direction === "outgoing") first--;
   const unanswered = thread.slice(first, lastOutgoing + 1);
 
-  const templateAt = unanswered.findLastIndex((m) => isOwnerTyped(m, null) && containsTemplate(m.text, phrase));
+  const fromAccount = (m: ThreadMessage) => includeAutomated || isOwnerTyped(m, null);
+  const templateAt = unanswered.findLastIndex((m) => fromAccount(m) && containsTemplate(m.text, phrase));
   if (templateAt < 0) return false;
   const after = unanswered.slice(templateAt + 1);
-  if (!after.every((m) => isOwnerTyped(m, null))) return false;
+  if (!after.every(fromAccount)) return false;
 
   let followUps = 0;
   let previous = unanswered[templateAt].createdAt.getTime();
@@ -116,6 +117,7 @@ export function decide({
   state,
   thread,
   templatePhrase,
+  templateIncludesAutomated = false,
   takeNewConversations = false,
   now,
   debounceMs,
@@ -123,6 +125,8 @@ export function decide({
   state: SetterState | null;
   thread: ThreadMessage[];
   templatePhrase: string;
+  /** The template phrase also counts in automated sends (a campaign's link DM). */
+  templateIncludesAutomated?: boolean;
   /** Also start conversations the person began on their own (off: only the template and campaigns). */
   takeNewConversations?: boolean;
   now: Date;
@@ -136,7 +140,7 @@ export function decide({
 
   let origin: "contact" | undefined;
   if (!state) {
-    if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase)) {
+    if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase, templateIncludesAutomated)) {
       if (!takeNewConversations) return { action: "ignore", reason: "no_template" };
       // Someone already talks to this person by hand: not a new conversation.
       // Old automation templates (ManyChat buttons) are not someone typing.

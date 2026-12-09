@@ -79,3 +79,19 @@ describe("trimExtraQuestions (last-resort, deterministic)", () => {
     expect(trimExtraQuestions(b, 1)).toBe(b);
   });
 });
+
+import { validateLinks } from "@/lib/setter/core/validators/links";
+
+describe("promised link that is not there", () => {
+  it("flags «aquí tienes el enlace» without a placeholder", () => {
+    const v = validateLinks(["Son solo 15 minutos. Aquí tienes el enlace, y si la reservas hoy te regalo 3 recetas"], ctx());
+    expect(v.map((x) => x.code)).toContain("promised_link_missing");
+  });
+  it("lets it through when the placeholder is there", () => {
+    const c = { ...ctx(), brief: { ...ctx().brief, links: ["ENLACE_INTEGRA"] } };
+    expect(validateLinks(["Aquí tienes el enlace 👉🏻 [ENLACE_INTEGRA]"], c).map((x) => x.code)).not.toContain("promised_link_missing");
+  });
+  it("does not fire on ordinary sentences", () => {
+    expect(validateLinks(["Te paso a contar cómo lo hago yo"], ctx())).toEqual([]);
+  });
+});

@@ -45,5 +45,14 @@ export function validateLinks(bubbles: string[], ctx: ValidatorCtx): Violation[]
   for (const name of allowed) {
     if (!used.has(name)) out.push(soft("missing_link", `El brief pide incluir ${name} y ninguna burbuja lo lleva.`));
   }
+
+  // A promised link that is not there: «aquí tienes el enlace» with no placeholder in any bubble.
+  if (used.size === 0) {
+    const i = bubbles.findIndex((b) => PROMISED_LINK.test(b));
+    if (i >= 0) out.push(hard("promised_link_missing", `La burbuja ${i + 1} promete un enlace que no va en el mensaje: quita la promesa o incluye el marcador.`, i));
+  }
   return out;
 }
+
+const PROMISED_LINK =
+  /(aqu[ií]\s+(tienes|te\s+dejo|va|abajo)|te\s+(paso|dejo|mando|env[ií]o)|ah[ií]\s+tienes|por\s+aqu[ií]\s+te\s+dejo)[^.!?\n]{0,40}\b(enlace|link|agenda|calendario|p[aá]gina)\b/iu;

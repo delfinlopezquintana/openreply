@@ -520,6 +520,7 @@ export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promi
     state: record,
     thread,
     templatePhrase: harness.runtime.templatePhrase ?? "",
+    templateIncludesAutomated: harness.runtime.templateIncludesAutomated ?? false,
     takeNewConversations: harness.runtime.takeNewConversations,
     now: clock.now(),
     debounceMs: harness.runtime.debounceMs,
