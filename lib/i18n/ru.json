@@ -471,5 +471,6 @@
   "{name} Campaign Report": "Отчёт по кампании «{name}»",
   "{type} post": "Пост {type}",
   "”": "»",
-  "← Campaigns": "← Кампании"
+  "← Campaigns": "← Кампании",
+  "Hand their answer to the AI setter. Use it when the follow-up asks a question. If the setter is off or in test mode for this account, nothing else is sent.": "Передать ответ человека ИИ-сеттеру. Используйте, когда в сообщении-продолжении есть вопрос. Если сеттер для этого аккаунта выключен или в тестовом режиме, больше ничего не отправляется."
 }

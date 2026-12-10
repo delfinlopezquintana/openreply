@@ -471,5 +471,6 @@
   "{name} Campaign Report": "{name} 活動報表",
   "{type} post": "{type} 貼文",
   "”": "」",
-  "← Campaigns": "← 返回活動列表"
+  "← Campaigns": "← 返回活動列表",
+  "Hand their answer to the AI setter. Use it when the follow-up asks a question. If the setter is off or in test mode for this account, nothing else is sent.": "把對方的回覆交給 AI 銷售助理。適合後續訊息是在提問時使用。如果這個帳號的助理已關閉或在測試模式，就不會再傳送其他訊息。"
 }

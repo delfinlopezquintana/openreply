@@ -45,6 +45,24 @@ export function handsOverToSetter(automation: {
 }
 
 /**
+ * The same option on a campaign with a follow-up message: once the follow-up
+ * (usually a question) is sent, the person's answer goes to the setter. This is
+ * how a campaign can deliver its link with a button and still let the setter
+ * carry the conversation that follows.
+ */
+export function followUpHandsOverToSetter(automation: {
+  followUpEnabled: boolean;
+  followUpMessage: string | null;
+  openingDmHandToSetter?: boolean | null;
+}): boolean {
+  return (
+    automation.followUpEnabled &&
+    Boolean(automation.followUpMessage?.trim()) &&
+    Boolean(automation.openingDmHandToSetter)
+  );
+}
+
+/**
  * A "hand over to the setter" campaign has just sent its opening DM: register
  * the conversation for the setter, with the campaign as its origin. When the
  * person writes back, the setter answers instead of the campaign's fixed

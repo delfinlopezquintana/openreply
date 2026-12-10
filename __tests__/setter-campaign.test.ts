@@ -20,7 +20,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 vi.mock("@/lib/setter/alert", () => ({ sendAlert: h.sendAlert, dmLink: (u: string) => `https://ig.me/m/${u}` }));
 
-import { handsOverToSetter, registerCampaignHandover, setterTakesCampaignsFor } from "@/lib/setter/campaign";
+import { followUpHandsOverToSetter, handsOverToSetter, registerCampaignHandover, setterTakesCampaignsFor } from "@/lib/setter/campaign";
 
 const saved = { ...process.env };
 const account = { id: "acc1", instagramId: "ig1", username: "cuenta.b", provider: "ZERNIO" };
@@ -69,6 +69,14 @@ describe("campaign option", () => {
     expect(handsOverToSetter({ ...base, openingDmAwaitReply: false })).toBe(false);
     expect(handsOverToSetter({ ...base, openingDmEnabled: false })).toBe(false);
     expect(handsOverToSetter({ ...base, openingDmMessage: " " })).toBe(false);
+  });
+
+  it("also hands over after a follow-up message, with the option on", () => {
+    const base = { followUpEnabled: true, followUpMessage: "¿qué objetivo tienes?", openingDmHandToSetter: true };
+    expect(followUpHandsOverToSetter(base)).toBe(true);
+    expect(followUpHandsOverToSetter({ ...base, openingDmHandToSetter: false })).toBe(false);
+    expect(followUpHandsOverToSetter({ ...base, followUpEnabled: false })).toBe(false);
+    expect(followUpHandsOverToSetter({ ...base, followUpMessage: " " })).toBe(false);
   });
 });
 

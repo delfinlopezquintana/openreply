@@ -1910,3 +1910,61 @@ describe("DM Worker — wait for a reply", () => {
     expect(mockSendDirectMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("DM Worker — follow-up hands the answer to the setter", () => {
+  const followUpAutomation = {
+    ...mockAutomation,
+    followUpEnabled: true,
+    followUpMessage: "Y cuéntame, ¿qué objetivo tienes para este año?",
+    followUpDelayMinutes: 0,
+  };
+
+  function followUpJob() {
+    return {
+      name: "process-followup",
+      data: {
+        instagramAccountId: "ig_456",
+        accountConnectionId: "ig_account_row_1",
+        userId: "commenter_999",
+        automationId: "auto_789",
+        commenterName: "commenter_user",
+      },
+      id: "followup_job_1",
+      attemptsMade: 0,
+    };
+  }
+
+  it("sends the follow-up and, with the option on, registers the conversation for the setter", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...followUpAutomation, openingDmHandToSetter: true });
+    const processor = getProcessor();
+    await processor(followUpJob());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+    expect(mockRegisterHandover).toHaveBeenCalledWith(
+      expect.objectContaining({
+        participantId: "commenter_999",
+        automationId: "auto_789",
+        openingText: "Y cuéntame, ¿qué objetivo tienes para este año?",
+        account: expect.objectContaining({ instagramId: "ig_456" }),
+      })
+    );
+  });
+
+  it("leaves the setter out when the option is off", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...followUpAutomation, openingDmHandToSetter: false });
+    const processor = getProcessor();
+    await processor(followUpJob());
+
+    expect(mockSendDirectMessage).toHaveBeenCalledOnce();
+    expect(mockRegisterHandover).not.toHaveBeenCalled();
+  });
+
+  it("does not hand over a conversation whose follow-up never went out", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue({ ...followUpAutomation, openingDmHandToSetter: true });
+    mockSendDirectMessage.mockRejectedValueOnce(new Error("window closed"));
+    const processor = getProcessor();
+    await processor(followUpJob());
+
+    expect(mockRegisterHandover).not.toHaveBeenCalled();
+  });
+});

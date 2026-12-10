@@ -31,7 +31,7 @@ import {
 } from "./client";
 import { processSetterReminder, processSetterReply, setterOwnsConversation } from "@/lib/setter/worker";
 import { dispatchSetterV2Job, isSetterV2JobName } from "@/lib/setter/engine/shadow";
-import { handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
+import { followUpHandsOverToSetter, handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
 import { prisma } from "@/lib/db/client";
 import {
   MetaApiError,
@@ -1308,21 +1308,37 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
     return;
   }
 
+  const followUpText = renderMessageWithoutLink({
+    message: automation.followUpMessage,
+    commenterName: commenterName ?? null,
+  });
+  let sent: unknown;
   try {
-    await sendDirectMessage({
+    sent = await sendDirectMessage({
       context: accessToken,
       instagramAccountId: automation.instagramAccount.instagramId,
       userId: userId,
-      message: renderMessageWithoutLink({
-        message: automation.followUpMessage,
-        commenterName: commenterName ?? null,
-      }),
+      message: followUpText,
     });
   } catch (error) {
     console.log(
       "[DM Worker] Failed to send follow-up message:",
       formatError(error)
     );
+    return;
+  }
+
+  // A follow-up that asks a question can hand the answer to the setter: the
+  // follow-up becomes the setter's own opening, and it carries on from there.
+  if (followUpHandsOverToSetter(automation)) {
+    await registerCampaignHandover({
+      account: automation.instagramAccount,
+      participantId: userId,
+      participantUsername: commenterName ?? null,
+      automationId: automation.id,
+      openingText: followUpText,
+      openingMessageId: sentMessageId(sent),
+    });
   }
 }
 

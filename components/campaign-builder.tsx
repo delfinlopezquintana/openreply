@@ -443,7 +443,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
       openingDmButtonLabel: openingDmEnabled && !openingDmAwaitReply ? openingDmButtonLabel : null,
       openingDmAwaitReply: openingDmEnabled && openingDmAwaitReply,
-      openingDmHandToSetter: openingDmEnabled && openingDmAwaitReply && openingDmHandToSetter,
+      openingDmHandToSetter: ((openingDmEnabled && openingDmAwaitReply) || followUpEnabled) && openingDmHandToSetter,
       publicReplyEnabled,
       publicReplyMessages: publicReplyEnabled
         ? publicReplyMessages.map((m) => m.trim()).filter(Boolean)
@@ -1041,6 +1041,19 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                     : t("Sent right after they tap through.")}
                   {" {username}"} {t("personalizes it. Max 24 hours, to stay inside Instagram's messaging window.")}
                 </p>
+                {!(openingDmEnabled && openingDmAwaitReply) && (
+                  <label className="flex items-start gap-2 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      checked={openingDmHandToSetter}
+                      onChange={(e) => setOpeningDmHandToSetter(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      {t("Hand their answer to the AI setter. Use it when the follow-up asks a question. If the setter is off or in test mode for this account, nothing else is sent.")}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
           </div>

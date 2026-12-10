@@ -403,7 +403,9 @@ export async function POST(request: NextRequest) {
         ? parsed.data.openingDmButtonLabel || null
         : null,
       openingDmAwaitReply: openingDmEnabled && parsed.data.openingDmAwaitReply,
-      openingDmHandToSetter: openingDmEnabled && parsed.data.openingDmAwaitReply && handToSetter,
+      // The hand-over sits on "wait for a reply" or on a follow-up question.
+      openingDmHandToSetter:
+        ((openingDmEnabled && parsed.data.openingDmAwaitReply) || parsed.data.followUpEnabled) && handToSetter,
       linkButtonLabel: parsed.data.linkButtonLabel || null,
       requireFollow: parsed.data.requireFollow,
       followPromptMessage: parsed.data.requireFollow
@@ -528,10 +530,12 @@ export async function PATCH(request: NextRequest) {
     automationData.openingDmMessage = null;
     automationData.openingDmButtonLabel = null;
     automationData.openingDmAwaitReply = false;
+    if (automationData.followUpEnabled !== true) automationData.openingDmHandToSetter = false;
+  }
+  // Handing over to the setter exists on top of "wait for a reply" or of a follow-up.
+  if (automationData.openingDmAwaitReply === false && automationData.followUpEnabled !== true) {
     automationData.openingDmHandToSetter = false;
   }
-  // Handing over to the setter only exists on top of "wait for a reply".
-  if (automationData.openingDmAwaitReply === false) automationData.openingDmHandToSetter = false;
   if (automationData.requireFollow === false) {
     automationData.followPromptMessage = null;
     automationData.followPromptButtonLabel = null;

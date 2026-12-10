@@ -471,5 +471,6 @@
   "{name} Campaign Report": "Relatório da campanha {name}",
   "{type} post": "Publicação {type}",
   "”": "”",
-  "← Campaigns": "← Campanhas"
+  "← Campaigns": "← Campanhas",
+  "Hand their answer to the AI setter. Use it when the follow-up asks a question. If the setter is off or in test mode for this account, nothing else is sent.": "Passar a resposta da pessoa para o setter de IA. Use quando a mensagem de acompanhamento faz uma pergunta. Se o setter estiver desligado ou em modo de teste nesta conta, nada mais é enviado."
 }
