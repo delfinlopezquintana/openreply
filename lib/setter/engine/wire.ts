@@ -17,6 +17,7 @@ import type { OrchestratorDecision, WriterOutput } from "../core/types";
 import type { CrmTarget } from "../ports/crm";
 import type { SetterCrmJob } from "@/lib/queue/client";
 import type { EngineDeps, OrchestratorInputLike } from "./deps";
+import type { ThreadMessage } from "../thread";
 
 import { createHarnessProvider } from "../harness/store";
 import { clientLayerFromEnv } from "../harness/env-fallback";
@@ -32,6 +33,7 @@ import { finalizeBubbles } from "../core/bubbles";
 import { orchestratorSpecialist } from "../agents/orchestrator/run";
 import { getSpecialist, DEFAULT_WRITER_ID, hasSpecialist } from "../agents/registry";
 import { repairWriterOutput } from "../agents/writer/repair";
+import { screenInterest } from "../agents/screener/run";
 import { createAnthropicLlm } from "../adapters/anthropic-llm";
 import { createOpenRouterLlm } from "../adapters/openrouter-llm";
 import { createModelRouterLlm, NO_KEY_REASON, type FallbackInfo } from "../adapters/model-router";
@@ -119,6 +121,8 @@ export function coreDeps(llmFor: (accountKey: string) => LlmPort) {
     finalizeBubbles,
     orchestrator,
     getWriter,
+    screenInterest: (input: { harness: EffectiveHarness; thread: ThreadMessage[]; accountKey: string }) =>
+      screenInterest({ harness: input.harness, thread: input.thread, llm: llmFor(input.accountKey) }),
     repairWriterOutput: (input: WriterInput, previous: WriterOutput, violations: Parameters<typeof repairWriterOutput>[2], ctx: SpecialistCtx) =>
       repairWriterOutput(input, previous, violations, { ...ctx, llm: llmFor(ctx.accountKey) }),
     estimateCostMicroUsd,

@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import {
   initialConversationState,
   type ConversationState,
+  type LlmUsage,
   type OrchestratorDecision,
   type ValidationResult,
   type WriterBrief,
@@ -189,6 +190,7 @@ async function executeTurn(job: TurnJob, deps: EngineDeps, opts: EngineOptions, 
     usage: [],
     isLockLost,
   };
+  recordUsage(env.usage, job.preUsage ?? [], deps, harness);
 
   let produced: Produced;
   try {
@@ -523,6 +525,9 @@ export type ReplyJobResult =
  * take-over, attachments only), then one v2 turn. Used by the integrator's `processReply`
  * for conversations the router sends to V2.
  */
+/** Origin the orchestrator reads for a thread taken back after the interest check. */
+export const REOPENED_ORIGIN = "contact (vuelve a escribir tras mucho tiempo; la cuenta habló con ella a mano antes)";
+
 export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promise<ReplyJobResult> {
   const { channel, clock } = deps.ports;
   const harness = await deps.harnessProvider.get(input.account.clientKey, input.account.username);
@@ -537,6 +542,7 @@ export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promi
     templatePhrase: harness.runtime.templatePhrase ?? "",
     templateIncludesAutomated: harness.runtime.templateIncludesAutomated ?? false,
     takeNewConversations: harness.runtime.takeNewConversations,
+    reopenOwnerThreadsAfterDays: harness.runtime.reopenOwnerThreadsAfterDays ?? null,
     now: clock.now(),
     debounceMs: harness.runtime.debounceMs,
   });
@@ -570,7 +576,25 @@ export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promi
     return { outcome: "handoff", reason: verdict.reason };
   }
 
-  const origin = verdict.origin === "contact" ? "contact" : record?.sourceAutomationId ? "campaign" : "template";
+  let preUsage: LlmUsage[] | undefined;
+  if (verdict.action === "reply" && verdict.screen) {
+    // The account talked to her by hand long ago: take it only if she comes back interested.
+    const who = username ? `@${username}` : "alguien";
+    if (!deps.screenInterest) return { outcome: "ignored", reason: "owner_typed_before" };
+    let screened: Awaited<ReturnType<NonNullable<EngineDeps["screenInterest"]>>>;
+    try {
+      screened = await deps.screenInterest({ harness, thread, accountKey: input.account.username });
+    } catch (error) {
+      console.warn(`[setter-v2] ${who}: no se pudo comprobar el interés, se queda para la cuenta (${error instanceof Error ? error.message : error})`);
+      return { outcome: "ignored", reason: "owner_thread_screen_failed" };
+    }
+    const cost = screened.usage.reduce((sum, u) => sum + deps.estimateCostMicroUsd(u, harness), 0);
+    console.log(`[setter-v2] ${who}: conversación antigua de la cuenta, ${screened.interested ? "con interés: la coge el setter" : "sin interés: se queda para la cuenta"} (${(cost / 1e6).toFixed(5)} $)`);
+    if (!screened.interested) return { outcome: "ignored", reason: "owner_thread_no_interest" };
+    preUsage = screened.usage;
+  }
+
+  const origin = verdict.origin === "contact" ? (preUsage ? REOPENED_ORIGIN : "contact") : record?.sourceAutomationId ? "campaign" : "template";
   return runTurn(
     {
       instagramAccountId: input.accountConnectionId,
@@ -586,6 +610,7 @@ export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promi
       origin,
       finalAttempt: input.finalAttempt,
       threadSnapshot: thread,
+      preUsage,
     },
     deps
   );

@@ -28,8 +28,12 @@ export type SetterDecision =
   | { action: "wait"; reason: string }
   | { action: "handoff"; reason: string }
   | { action: "takeover"; reason: string }
-  /** origin "contact": a new conversation the person started on their own (takeNewConversations). */
-  | { action: "reply"; start: boolean; origin?: "contact" };
+  /**
+   * origin "contact": a new conversation the person started on their own (takeNewConversations).
+   * screen: the account typed in this thread long ago (reopenOwnerThreadsAfterDays); answer only
+   * if her new messages show interest in what the account offers (the caller checks).
+   */
+  | { action: "reply"; start: boolean; origin?: "contact"; screen?: true };
 
 /** Whether an outgoing message was sent by the setter (as opposed to typed by the owner). */
 export function isSetterMessage(message: ThreadMessage, state: Pick<SetterState, "sentMessageIds" | "sentTexts">): boolean {
@@ -108,7 +112,8 @@ function openedByTemplate(thread: ThreadMessage[], phrase: string, includeAutoma
  *   conversation the person began on their own (a DM, a story reply) when
  *   nobody typed in it from the account (a campaign's automated sends are
  *   fine) and her newest messages carry words. Emoji-only or media-only: leave
- *   it alone (`no_text`); someone typed by hand: `owner_typed_before`.
+ *   it alone (`no_text`); someone typed by hand: `owner_typed_before`, unless
+ *   that was over `reopenOwnerThreadsAfterDays` ago: then reply flagged `screen`.
  * - Taken on: stop for good if the owner typed something after the setter took
  *   the conversation (the owner is talking now).
  * - Never answer when the newest message is already outgoing.
@@ -119,6 +124,7 @@ export function decide({
   templatePhrase,
   templateIncludesAutomated = false,
   takeNewConversations = false,
+  reopenOwnerThreadsAfterDays = null,
   now,
   debounceMs,
 }: {
@@ -129,6 +135,11 @@ export function decide({
   templateIncludesAutomated?: boolean;
   /** Also start conversations the person began on their own (off: only the template and campaigns). */
   takeNewConversations?: boolean;
+  /**
+   * With takeNewConversations: a thread the account typed in, but not for this many days, is
+   * taken too, flagged `screen` (the person writes again after a long time). Null/absent: never.
+   */
+  reopenOwnerThreadsAfterDays?: number | null;
   now: Date;
   debounceMs: number;
 }): SetterDecision {
@@ -139,13 +150,20 @@ export function decide({
   if (state && state.status !== "ACTIVE") return { action: "ignore", reason: `status_${state.status.toLowerCase()}` };
 
   let origin: "contact" | undefined;
+  let screen = false;
   if (!state) {
     if (!templatePhrase.trim() || !openedByTemplate(thread, templatePhrase, templateIncludesAutomated)) {
       if (!takeNewConversations) return { action: "ignore", reason: "no_template" };
       // Someone already talks to this person by hand: not a new conversation.
       // Old automation templates (ManyChat buttons) are not someone typing.
-      if (thread.some((m) => isOwnerTyped(m, null) && !isAutomatedTemplate(m))) {
-        return { action: "ignore", reason: "owner_typed_before" };
+      const typedAt = thread.filter((m) => isOwnerTyped(m, null) && !isAutomatedTemplate(m)).map((m) => m.createdAt.getTime());
+      if (typedAt.length) {
+        // Long silent from the account: she writes again, maybe as a lead. Screened by the caller.
+        const quietMs = now.getTime() - Math.max(...typedAt);
+        if (!reopenOwnerThreadsAfterDays || reopenOwnerThreadsAfterDays <= 0 || quietMs < reopenOwnerThreadsAfterDays * 86_400_000) {
+          return { action: "ignore", reason: "owner_typed_before" };
+        }
+        screen = true;
       }
       origin = "contact";
     }
@@ -173,7 +191,8 @@ export function decide({
     return { action: "handoff", reason: "attachment_only" };
   }
 
-  return origin ? { action: "reply", start: true, origin } : { action: "reply", start: !state };
+  if (!origin) return { action: "reply", start: !state };
+  return screen ? { action: "reply", start: true, origin, screen: true } : { action: "reply", start: true, origin };
 }
 
 /**

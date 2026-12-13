@@ -251,6 +251,11 @@ export interface EngineDeps {
   orchestrator: Specialist<OrchestratorInputLike, OrchestratorDecision>;
   /** The writer registered under `id` (the default writer when null or unknown). */
   getWriter(id: string | null): Specialist<WriterInput, WriterOutput>;
+  /**
+   * Interest check for a thread the account typed in long ago (decide() flags it `screen`).
+   * Absent: such threads stay with the owner (owner_typed_before).
+   */
+  screenInterest?(input: { harness: EffectiveHarness; thread: ThreadMessage[]; accountKey: string }): Promise<{ interested: boolean; reason: string; usage: LlmUsage[] }>;
   repairWriterOutput(
     input: WriterInput,
     previous: WriterOutput,
@@ -294,6 +299,8 @@ export interface TurnJob {
   finalAttempt?: boolean;
   /** Thread the turn runs on; without it the channel is asked. */
   threadSnapshot?: ThreadMessage[];
+  /** LLM calls made before the turn for it (the interest check): saved with the turn. */
+  preUsage?: LlmUsage[];
 }
 
 export type TurnOutcomeName =

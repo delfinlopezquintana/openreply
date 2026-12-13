@@ -103,6 +103,12 @@ export const HarnessRuntimeSchema = z.object({
   engine: z.enum(["LEGACY", "SHADOW", "V2"]),
   dryRun: z.boolean(),
   takeNewConversations: z.boolean(),
+  /**
+   * With takeNewConversations: also take a thread the account typed in by hand, when it has not
+   * typed there for this many days and her new messages show interest in what the account offers
+   * (a short LLM check with the writer's model). Absent or null: never (owner_typed_before).
+   */
+  reopenOwnerThreadsAfterDays: z.number().int().positive().nullable().optional(),
   /** Phrase of the owner's template that hands a conversation to the setter; null = not used. */
   templatePhrase: str.nullable(),
   /**
