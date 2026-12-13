@@ -16,16 +16,42 @@ describe("setter v2 wiring", () => {
     expect(getV2Runtime()).toBeNull();
   });
 
-  it("uses the account's own Anthropic key, else the general one, one port per key", () => {
-    const factory = vi.fn((key: string | undefined) => fakePort(key ?? "default"));
+  it("uses the account's own Anthropic key, else the general one, one port per key", async () => {
+    const ports: Record<string, LlmPort & { tag: string }> = {};
+    const factory = vi.fn((key: string | undefined) => (ports[key ?? "default"] = fakePort(key ?? "default")));
     const llmFor = createLlmByAccount(
       { ANTHROPIC_API_KEY: "sk-general", ANTHROPIC_API_KEY__NAHUM_MELGAR: "sk-nahum" },
       factory
     );
-    expect((llmFor("nahum.melgar") as unknown as { tag: string }).tag).toBe("sk-nahum");
-    expect((llmFor("otra.cuenta") as unknown as { tag: string }).tag).toBe("sk-general");
-    llmFor("nahum.melgar");
+    const req = { agent: "writer", model: "claude-sonnet-5-5" } as Parameters<LlmPort["parse"]>[0];
+    await llmFor("nahum.melgar").parse(req);
+    await llmFor("otra.cuenta").parse(req);
+    expect(ports["sk-nahum"].parse).toHaveBeenCalledTimes(1);
+    expect(ports["sk-general"].parse).toHaveBeenCalledTimes(1);
+    expect(llmFor("nahum.melgar")).toBe(llmFor("nahum.melgar"));
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends non-Claude models to OpenRouter when OPENROUTER_API_KEY is set", async () => {
+    const claude = fakePort("claude");
+    const openrouter = fakePort("openrouter");
+    const orFactory = vi.fn(() => openrouter);
+    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general", OPENROUTER_API_KEY: "sk-or-x" }, () => claude, orFactory);
+    const req = { agent: "orchestrator", model: "deepseek/deepseek-v4.1-flash-1017" } as Parameters<LlmPort["parse"]>[0];
+    await llmFor("nahum.melgar").parse(req);
+    expect(orFactory).toHaveBeenCalledWith("sk-or-x");
+    expect(openrouter.parse).toHaveBeenCalledWith(req);
+    expect(claude.parse).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Claude when there is no OpenRouter key", async () => {
+    const claude = fakePort("claude");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general", SETTER_LLM_FALLBACK_MODEL: "claude-opus-5-5" }, () => claude);
+    await llmFor(null).parse({ agent: "writer", model: "deepseek/deepseek-v4.1-flash-1017" } as Parameters<LlmPort["parse"]>[0]);
+    expect(claude.parse).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-opus-5-5" }));
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("withAccountLlm swaps ctx.llm for the account's port", async () => {

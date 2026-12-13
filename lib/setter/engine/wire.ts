@@ -33,6 +33,8 @@ import { orchestratorSpecialist } from "../agents/orchestrator/run";
 import { getSpecialist, DEFAULT_WRITER_ID, hasSpecialist } from "../agents/registry";
 import { repairWriterOutput } from "../agents/writer/repair";
 import { createAnthropicLlm } from "../adapters/anthropic-llm";
+import { createOpenRouterLlm } from "../adapters/openrouter-llm";
+import { createModelRouterLlm, DEFAULT_FALLBACK_MODEL, type FallbackInfo } from "../adapters/model-router";
 import { estimateCostMicroUsd } from "./usage";
 import { withRetry, isTransientError } from "./retry";
 import { diffCrmEvents, projectEvent } from "../crm";
@@ -51,15 +53,27 @@ type EnvLike = Record<string, string | undefined>;
  * One LlmPort per API key (cached). Legacy lets each client pay its own usage through
  * ANTHROPIC_API_KEY__<ACCOUNT>; v2 keeps that by swapping `ctx.llm` per account.
  */
-export function createLlmByAccount(env: EnvLike, factory: (apiKey: string | undefined) => LlmPort = (apiKey) => createAnthropicLlm({ apiKey })) {
+export function createLlmByAccount(
+  env: EnvLike,
+  factory: (apiKey: string | undefined) => LlmPort = (apiKey) => createAnthropicLlm({ apiKey }),
+  openRouterFactory: (apiKey: string) => LlmPort = (apiKey) =>
+    // Health data: only providers with zero data retention that honour every parameter.
+    createOpenRouterLlm({ apiKey, provider: { zdr: true } })
+) {
   const v2env = readV2Env(env);
   const byKey = new Map<string, LlmPort>();
+  const openRouterKey = env.OPENROUTER_API_KEY?.trim() || null;
+  const other = openRouterKey ? openRouterFactory(openRouterKey) : null;
+  const fallbackModel = env.SETTER_LLM_FALLBACK_MODEL?.trim() || DEFAULT_FALLBACK_MODEL;
+  const onFallback = (f: FallbackInfo) =>
+    console.warn(`[setter-v2] ${f.agent}: ${f.model} falló, se usa ${f.fallbackModel} (${f.reason})`);
   return (accountKey: string | null | undefined): LlmPort => {
     const key = v2env.anthropicKeyFor(accountKey) ?? undefined;
     const cacheKey = key ?? "__default__";
     let port = byKey.get(cacheKey);
     if (!port) {
-      port = factory(key);
+      // claude-* models go to the account's Anthropic key; any other model id to OpenRouter.
+      port = createModelRouterLlm({ claude: factory(key), other, fallbackModel, onFallback });
       byKey.set(cacheKey, port);
     }
     return port;

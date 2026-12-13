@@ -64,6 +64,18 @@ models:
       outputPerMTok: 20
       cacheReadPerMTok: 0.2
       cacheWritePerMTok: 8
+    claude-haiku-5-5:
+      inputPerMTok: 0.1
+      outputPerMTok: 0.5
+      cacheReadPerMTok: 0.01
+      cacheWritePerMTok: 0.2
+    # Los modelos que no son claude-* van por OpenRouter (ver lib/setter/harness/env.ts); si fallan, respaldo en Claude.
+    # Precio de lista de OpenRouter a 2026-12 (el real depende del proveedor que sirva la llamada).
+    deepseek/deepseek-v4.1-flash-1017:
+      inputPerMTok: 0.15
+      outputPerMTok: 0.6
+      cacheReadPerMTok: 0.003
+      cacheWritePerMTok: 0.15
 
 cache:
   ttl: 1h

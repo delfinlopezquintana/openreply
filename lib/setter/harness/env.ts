@@ -9,6 +9,10 @@
  *   SETTER_V2_ENABLED          master switch of the v2 engine (default off)
  *   REDIS_URL                  redis:// or rediss:// (required when enabled)
  *   ANTHROPIC_API_KEY          general key; ANTHROPIC_API_KEY__<ACCOUNT> per account
+ *   OPENROUTER_API_KEY         optional: models whose id is not claude-* (DeepSeek…) go
+ *                              to OpenRouter; without it they fall back to Claude
+ *   SETTER_LLM_FALLBACK_MODEL  Claude model used when an OpenRouter call fails
+ *                              (default claude-sonnet-5-5)
  *   SETTER_CRM_SECRET__<X>     HMAC secrets for CRM webhooks; the harness
  *                              names one in `crm.secretEnv`
  */
