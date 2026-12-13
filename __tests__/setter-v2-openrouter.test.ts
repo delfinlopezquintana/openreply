@@ -127,6 +127,19 @@ describe("model-router", () => {
     expect(onFallback).toHaveBeenCalledWith(expect.objectContaining({ model: "deepseek/deepseek-v4.1-flash-1017", reason: expect.stringContaining("roto") }));
   });
 
+  it("without a fixed fallback, each role falls back to its own Claude model", async () => {
+    const claude = port(async () => "claude");
+    const llm = createModelRouterLlm({ claude, other: null });
+    await llm.parse(req({ agent: "orchestrator" }));
+    await llm.parse(req({ agent: "writer" }));
+    await llm.parse(req({ agent: "repair" }));
+    expect(claude.parse.mock.calls.map((c) => (c[0] as { model: string }).model)).toEqual([
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-sonnet-5-5",
+    ]);
+  });
+
   it("does not fall back on an abort", async () => {
     const claude = port(async () => "claude");
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });

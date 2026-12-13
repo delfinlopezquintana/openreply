@@ -34,7 +34,7 @@ import { getSpecialist, DEFAULT_WRITER_ID, hasSpecialist } from "../agents/regis
 import { repairWriterOutput } from "../agents/writer/repair";
 import { createAnthropicLlm } from "../adapters/anthropic-llm";
 import { createOpenRouterLlm } from "../adapters/openrouter-llm";
-import { createModelRouterLlm, DEFAULT_FALLBACK_MODEL, type FallbackInfo } from "../adapters/model-router";
+import { createModelRouterLlm, NO_KEY_REASON, type FallbackInfo } from "../adapters/model-router";
 import { estimateCostMicroUsd } from "./usage";
 import { withRetry, isTransientError } from "./retry";
 import { diffCrmEvents, projectEvent } from "../crm";
@@ -64,9 +64,16 @@ export function createLlmByAccount(
   const byKey = new Map<string, LlmPort>();
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() || null;
   const other = openRouterKey ? openRouterFactory(openRouterKey) : null;
-  const fallbackModel = env.SETTER_LLM_FALLBACK_MODEL?.trim() || DEFAULT_FALLBACK_MODEL;
-  const onFallback = (f: FallbackInfo) =>
+  const fallbackModel = env.SETTER_LLM_FALLBACK_MODEL?.trim() || undefined;
+  let warnedNoKey = false;
+  const onFallback = (f: FallbackInfo) => {
+    if (f.reason === NO_KEY_REASON) {
+      // Expected until the key is set: the harness already names DeepSeek, Claude answers. Say it once.
+      if (warnedNoKey) return;
+      warnedNoKey = true;
+    }
     console.warn(`[setter-v2] ${f.agent}: ${f.model} falló, se usa ${f.fallbackModel} (${f.reason})`);
+  };
   return (accountKey: string | null | undefined): LlmPort => {
     const key = v2env.anthropicKeyFor(accountKey) ?? undefined;
     const cacheKey = key ?? "__default__";

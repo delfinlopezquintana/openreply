@@ -54,6 +54,21 @@ describe("setter v2 wiring", () => {
     warn.mockRestore();
   });
 
+  it("without a key, keeps each role on its usual Claude model and warns only once", async () => {
+    const claude = fakePort("claude");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general" }, () => claude);
+    const model = "deepseek/deepseek-v4.1-flash-1017";
+    await llmFor(null).parse({ agent: "orchestrator", model } as Parameters<LlmPort["parse"]>[0]);
+    await llmFor(null).parse({ agent: "writer", model } as Parameters<LlmPort["parse"]>[0]);
+    expect((claude.parse as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[0] as { model: string }).model)).toEqual([
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it("withAccountLlm swaps ctx.llm for the account's port", async () => {
     const seen: string[] = [];
     const inner: Specialist<string, string> = {

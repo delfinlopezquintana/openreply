@@ -5,13 +5,19 @@
  * other id (e.g. `deepseek/deepseek-v4.1-flash-1017`) goes to OpenRouter. When
  * the OpenRouter call fails for any reason (no key configured, provider down,
  * output that does not fit the schema, refusal…) the same request is made once
- * with a Claude fallback model, so a lead never goes unanswered because of the
- * cheaper provider. Fallbacks are reported through `onFallback` (worker logs).
+ * with the Claude model that role used before (Opus for the orchestrator, Sonnet
+ * for the writer and the repair), so a lead never goes unanswered and, without
+ * an OpenRouter key, behaviour is exactly the Claude one. Fallbacks are reported
+ * through `onFallback` (worker logs).
  */
 
 import type { LlmParseRequest, LlmParseResult, LlmPort } from "../ports/llm";
 
-export const DEFAULT_FALLBACK_MODEL = "claude-sonnet-5-5";
+/** Claude model per role when OpenRouter is missing or fails; anything else uses `default`. */
+export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string>> = {
+  orchestrator: "claude-opus-5-5",
+  default: "claude-sonnet-5-5",
+};
 
 export function isClaudeModel(model: string): boolean {
   return model.startsWith("claude-");
@@ -29,7 +35,7 @@ export interface ModelRouterOptions {
   claude: LlmPort;
   /** OpenRouter port, or null when OPENROUTER_API_KEY is not set. */
   other: LlmPort | null;
-  /** Claude model used when `other` is missing or fails. */
+  /** One Claude model for every role (SETTER_LLM_FALLBACK_MODEL); default: per role, see DEFAULT_FALLBACK_MODELS. */
   fallbackModel?: string;
   onFallback?: (info: FallbackInfo) => void;
 }
@@ -44,9 +50,12 @@ function describe(e: unknown): string {
   return String(e).slice(0, 300);
 }
 
+export const NO_KEY_REASON = "OPENROUTER_API_KEY no configurada";
+
 export function createModelRouterLlm(opts: ModelRouterOptions): LlmPort {
-  const fallbackModel = opts.fallbackModel ?? DEFAULT_FALLBACK_MODEL;
+  const fallbackFor = (agent: string) => opts.fallbackModel ?? DEFAULT_FALLBACK_MODELS[agent] ?? DEFAULT_FALLBACK_MODELS.default;
   const viaFallback = <T>(req: LlmParseRequest<T>, reason: string): Promise<LlmParseResult<T>> => {
+    const fallbackModel = fallbackFor(req.agent);
     opts.onFallback?.({ agent: req.agent, model: req.model, fallbackModel, reason });
     return opts.claude.parse({ ...req, model: fallbackModel });
   };
@@ -54,7 +63,7 @@ export function createModelRouterLlm(opts: ModelRouterOptions): LlmPort {
   return {
     async parse<T>(req: LlmParseRequest<T>): Promise<LlmParseResult<T>> {
       if (isClaudeModel(req.model)) return opts.claude.parse(req);
-      if (!opts.other) return viaFallback(req, "OPENROUTER_API_KEY no configurada");
+      if (!opts.other) return viaFallback(req, NO_KEY_REASON);
       try {
         return await opts.other.parse(req);
       } catch (e) {

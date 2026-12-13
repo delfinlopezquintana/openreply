@@ -11,8 +11,9 @@
  *   ANTHROPIC_API_KEY          general key; ANTHROPIC_API_KEY__<ACCOUNT> per account
  *   OPENROUTER_API_KEY         optional: models whose id is not claude-* (DeepSeek…) go
  *                              to OpenRouter; without it they fall back to Claude
- *   SETTER_LLM_FALLBACK_MODEL  Claude model used when an OpenRouter call fails
- *                              (default claude-sonnet-5-5)
+ *   SETTER_LLM_FALLBACK_MODEL  optional: one Claude model for every role when an
+ *                              OpenRouter call fails (default: Opus for the
+ *                              orchestrator, Sonnet for the writer and repair)
  *   SETTER_CRM_SECRET__<X>     HMAC secrets for CRM webhooks; the harness
  *                              names one in `crm.secretEnv`
  */
