@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 
-import { attribute, billingVerdict, emailsIn, handlesIn, toCallEvent, type CandidateConversation } from "@/lib/setter/bookings/match";
+import { attribute, billingVerdict, emailsIn, handlesIn, nameFromTitle, toCallEvent, type CandidateConversation } from "@/lib/setter/bookings/match";
 import { findInvitee, tagCalendlyLink } from "@/lib/setter/bookings/calendly-invitees";
 import { serviceAccountFromEnv, signAssertion } from "@/lib/setter/bookings/google-calendar";
 import { calendarList } from "@/lib/setter/bookings/sync";
@@ -32,6 +32,14 @@ describe("toCallEvent", () => {
       CAL
     );
     expect(call).toMatchObject({ externalId: "e1", status: "SCHEDULED", inviteeEmails: ["rocio@example.com"], inviteeName: "Rocío H", viaCalendly: false });
+  });
+
+  it("takes the person's name from the title", () => {
+    expect(nameFromTitle("ADMISIÓN | INTEGRA 1:1 — Rocío", false)).toBe("Rocío");
+    expect(nameFromTitle("Llamada admisión 1-1 programa Integra — Ricardo", false)).toBe("Ricardo");
+    expect(nameFromTitle("Ariel Magdalena y Nahum Melgar Arciniega", true)).toBe("Ariel Magdalena");
+    expect(nameFromTitle("Ariel Magdalena y Nahum Melgar Arciniega", false)).toBeNull();
+    expect(nameFromTitle("Gimnasio", false)).toBeNull();
   });
 
   it("drops the owner's own blocks and all-day events", () => {
@@ -94,6 +102,19 @@ describe("attribute", () => {
     expect(attribute({ ...base, inviteeName: "Adriana Vallejo" }, one)).toEqual({ conversationId: "c1", method: "NAME" });
     const two = [conv({ id: "c1", name: "Adriana", callOfferedAt: offered }), conv({ id: "c3", name: "adriana", callOfferedAt: offered })];
     expect(attribute({ ...base, inviteeName: "Adriana Vallejo" }, two)).toBeNull();
+  });
+
+  it("attributes a booking made within the hour after the setter sent the link to one person", () => {
+    const sent = D("2026-12-10T04:38:00Z");
+    const call = { ...base, bookedAt: D("2026-12-10T04:47:00Z") };
+    expect(attribute(call, [conv({ id: "ariel", linkSentAt: sent }), conv({ id: "old", linkSentAt: D("2026-12-10T02:00:00Z") })])).toEqual({ conversationId: "ariel", method: "TIMING" });
+    expect(attribute(call, [conv({ id: "a", linkSentAt: sent }), conv({ id: "b", linkSentAt: D("2026-12-10T04:30:00Z") })])).toBeNull();
+  });
+
+  it("matches the start of the Instagram user when the setter never learnt the name", () => {
+    const offered = D("2026-12-10T03:00:00Z");
+    const convs = [conv({ id: "ariel", username: "arielkayakista", callOfferedAt: offered }), conv({ id: "nicole", username: "nicoledarielaa", callOfferedAt: offered })];
+    expect(attribute({ ...base, bookedAt: D("2026-12-10T12:00:00Z"), inviteeName: "Ariel Magdalena" }, convs)).toEqual({ conversationId: "ariel", method: "NAME" });
   });
 
   it("ignores conversations that started after the booking", () => {

@@ -6,13 +6,16 @@
  *   UTM       the Calendly link the setter sent carried the conversation id (utm_content)
  *   EMAIL     an attendee's e-mail was written in that conversation's DMs
  *   USERNAME  the event title or description names the person's Instagram user (@usuario)
- *   NAME      the attendee's first name is the name the setter learnt, and that is the only
- *             conversation offered a call in the weeks before: needs a look before billing
+ *   TIMING    booked within an hour of the setter sending the agenda link, and nobody
+ *             else got the link in that time
+ *   NAME      the attendee's first name is the name the setter learnt (or how the Instagram
+ *             user starts), and that is the only conversation offered a call in the weeks
+ *             before: needs a look before billing
  */
 
 import type { GoogleEvent } from "./google-calendar";
 
-export type MatchMethod = "UTM" | "EMAIL" | "USERNAME" | "NAME" | "MANUAL";
+export type MatchMethod = "UTM" | "EMAIL" | "USERNAME" | "TIMING" | "NAME" | "MANUAL";
 
 export interface CallEvent {
   externalId: string;
@@ -39,6 +42,8 @@ export interface CandidateConversation {
   emails: string[];
   /** When the call was first offered or the link sent (first LINK_SENT / SLOT_REQUESTED / HANDED_OFF change). */
   callOfferedAt: Date | null;
+  /** When the setter sent the agenda link or asked for availability (LINK_SENT / SLOT_REQUESTED). */
+  linkSentAt?: Date | null;
 }
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -89,11 +94,23 @@ export function toCallEvent(event: GoogleEvent, ownCalendars: string | string[])
     endAt: event.end?.dateTime ? new Date(event.end.dateTime) : null,
     bookedAt: event.created ? new Date(event.created) : null,
     status: event.status === "cancelled" ? "CANCELED" : "SCHEDULED",
-    inviteeName: guests.find((g) => g.displayName)?.displayName ?? null,
+    inviteeName: guests.find((g) => g.displayName)?.displayName ?? nameFromTitle(event.summary, viaCalendly),
     inviteeEmails: [...emails],
     utmContent: null,
     viaCalendly,
   };
+}
+
+/**
+ * The person's name as the title gives it: "ADMISIÓN | INTEGRA 1:1 — Rocío" (after a dash) or,
+ * for Calendly, "Ariel Magdalena y Nahum Melgar" (before " y ").
+ */
+export function nameFromTitle(title: string | null | undefined, viaCalendly: boolean): string | null {
+  const t = (title ?? "").trim();
+  const dash = t.match(/\s[—–-]\s+([^|@—–-]{2,60})$/);
+  if (dash) return dash[1].trim();
+  const pair = viaCalendly ? t.match(/^([^|@]{2,60}?)\s+y\s+\S/) : null;
+  return pair ? pair[1].trim() : null;
 }
 
 /** Instagram users named in a text as "@usuario". */
@@ -104,6 +121,7 @@ export function handlesIn(text: string | null | undefined): string[] {
 }
 
 const NAME_WINDOW_MS = 21 * 86_400_000;
+const TIMING_WINDOW_MS = 60 * 60_000;
 
 export interface Attribution {
   conversationId: string;
@@ -136,6 +154,15 @@ export function attribute(call: CallEvent, conversations: CandidateConversation[
     if (hit) return { conversationId: hit.id, method: "USERNAME" };
   }
 
+  if (call.bookedAt) {
+    const sentJustBefore = before.filter((c) => {
+      const gap = bookedAt.getTime() - (c.linkSentAt?.getTime() ?? Number.NaN);
+      return gap >= 0 && gap <= TIMING_WINDOW_MS;
+    });
+    const hit = only(sentJustBefore);
+    if (hit) return { conversationId: hit.id, method: "TIMING" };
+  }
+
   const first = firstName(call.inviteeName);
   if (first) {
     const offered = before.filter(
@@ -143,7 +170,7 @@ export function attribute(call: CallEvent, conversations: CandidateConversation[
         c.callOfferedAt &&
         c.callOfferedAt.getTime() <= bookedAt.getTime() + 86_400_000 &&
         bookedAt.getTime() - c.callOfferedAt.getTime() <= NAME_WINDOW_MS &&
-        firstName(c.name) === first
+        (firstName(c.name) === first || (first.length >= 4 && fold(c.username ?? "").startsWith(first)))
     );
     const hit = only(offered);
     if (hit) return { conversationId: hit.id, method: "NAME" };

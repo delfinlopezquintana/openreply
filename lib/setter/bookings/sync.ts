@@ -127,10 +127,14 @@ export async function syncAccountBookings(
   const offers = await prisma.setterStageChange.findMany({
     where: { instagramAccountId: account.id, dryRun: false, toStage: { in: ["LINK_SENT", "SLOT_REQUESTED", "HANDED_OFF", "CALL_BOOKED"] } },
     orderBy: { createdAt: "asc" },
-    select: { conversationId: true, createdAt: true },
+    select: { conversationId: true, createdAt: true, toStage: true },
   });
   const offeredAt = new Map<string, Date>();
-  for (const o of offers) if (!offeredAt.has(o.conversationId)) offeredAt.set(o.conversationId, o.createdAt);
+  const linkAt = new Map<string, Date>();
+  for (const o of offers) {
+    if (!offeredAt.has(o.conversationId)) offeredAt.set(o.conversationId, o.createdAt);
+    if ((o.toStage === "LINK_SENT" || o.toStage === "SLOT_REQUESTED") && !linkAt.has(o.conversationId)) linkAt.set(o.conversationId, o.createdAt);
+  }
   const candidates: CandidateConversation[] = convs.map((c) => ({
     id: c.id,
     username: c.participantUsername,
@@ -138,6 +142,7 @@ export async function syncAccountBookings(
     name: names.get(c.id) ?? null,
     emails: [],
     callOfferedAt: offeredAt.get(c.id) ?? null,
+    linkSentAt: linkAt.get(c.id) ?? null,
   }));
   let emailsLoaded = false;
 
@@ -174,6 +179,14 @@ export async function syncAccountBookings(
       }
     }
 
+    // Booked before the setter took its first conversation: it cannot be the setter's.
+    let excluded = known?.excluded ?? false;
+    let note = known?.note ?? null;
+    if (!conversationId && !known?.matchMethod && first && call.bookedAt && call.bookedAt < first.createdAt) {
+      excluded = true;
+      note = "reservada antes de que empezara el setter";
+    }
+
     const data = {
       instagramAccountId: account.id,
       calendarId: calendarOf.get(call.externalId) ?? null,
@@ -188,6 +201,8 @@ export async function syncAccountBookings(
       utmContent: call.utmContent ?? known?.utmContent ?? null,
       conversationId,
       matchMethod,
+      excluded,
+      note,
       lastSeenAt: now,
     };
     if (known) await prisma.setterBooking.update({ where: { id: known.id }, data });

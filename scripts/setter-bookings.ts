@@ -25,6 +25,7 @@ const METHOD: Record<string, string> = {
   UTM: "enlace del setter",
   EMAIL: "correo dado en el DM",
   USERNAME: "@usuario en el evento",
+  TIMING: "reservó tras el enlace",
   NAME: "solo por el nombre",
   MANUAL: "a mano",
 };
