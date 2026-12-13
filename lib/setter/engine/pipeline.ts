@@ -263,6 +263,7 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
       lessons: env.lessons.writer,
       accountKey: job.accountUsername,
       resourceUrl: env.conversation.resourceUrl,
+      trackingId: env.conversation.conversationId,
       retryDelaysMs: env.opts.retryDelaysMs,
       usage: env.usage,
     },

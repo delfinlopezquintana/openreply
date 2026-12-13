@@ -583,6 +583,9 @@ model SetterAccountSettings {
   canaryNewConversations Boolean      @default(false)
   /// When the canary started: conversations created from then on count as new (campaigns create them before the first reply).
   canarySince            DateTime?
+  /// Google Calendar id (usually the owner's e-mail) where every call lands,
+  /// shared read-only with the service account; null = no booking tracking.
+  bookingCalendarId      String?
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 }
@@ -698,4 +701,45 @@ model SetterCrmOutbox {
   createdAt          DateTime  @default(now())
 
   @@index([status, createdAt])
+}
+
+/// A call in the owner's calendar (Google Calendar, where Calendly, Google
+/// appointment schedules and hand-made events all land), and the setter
+/// conversation it came from, if any. Read-only mirror: nothing is ever written
+/// to the calendar. The basis of the monthly bookings report.
+model SetterBooking {
+  id                 String    @id @default(cuid())
+  instagramAccountId String    /// InstagramAccount.id
+  /// GOOGLE (calendar event) or CALENDLY (invitee, when a Calendly token exists).
+  source             String
+  /// Google event id, or Calendly invitee URI.
+  externalId         String
+  calendarId         String?
+  title              String?
+  startAt            DateTime
+  endAt              DateTime?
+  /// When the event was created (when the person booked).
+  bookedAt           DateTime?
+  /// SCHEDULED | CANCELED
+  status             String    @default("SCHEDULED")
+  /// Calendly only: the owner marked that the person did not show up.
+  noShow             Boolean   @default(false)
+  inviteeName        String?
+  inviteeEmails      String[]  @default([])
+  /// utm_content of a Calendly booking: the SetterConversation.id the setter put in the link.
+  utmContent         String?
+  /// SetterConversation.id it was attributed to; null = not from the setter (or not found).
+  conversationId     String?
+  /// UTM | EMAIL | USERNAME | NAME | MANUAL; null when unmatched.
+  matchMethod        String?
+  /// Marked by hand as not a setter call (a personal event, a client session…).
+  excluded           Boolean   @default(false)
+  note               String?
+  lastSeenAt         DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([source, externalId])
+  @@index([instagramAccountId, startAt])
+  @@index([conversationId])
 }

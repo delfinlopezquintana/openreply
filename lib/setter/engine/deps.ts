@@ -245,7 +245,7 @@ export interface EngineDeps {
   safetyText(kind: "crisis" | "minor", harness: EffectiveHarness): string | null;
   stageMovesFor(decision: OrchestratorDecision): SetterStageName[];
   toLegacyReply(decision: OrchestratorDecision, bubbles: string[]): LegacyReplyLike;
-  finalizeBubbles(bubbles: string[], harness: EffectiveHarness, opts?: { resourceUrl?: string | null }): string[];
+  finalizeBubbles(bubbles: string[], harness: EffectiveHarness, opts?: { resourceUrl?: string | null; trackingId?: string | null }): string[];
 
   // WS3 — agents and LLM helpers
   orchestrator: Specialist<OrchestratorInputLike, OrchestratorDecision>;

@@ -385,6 +385,8 @@ export interface WriteArgs {
   lessons: string | null;
   accountKey: string;
   resourceUrl: string | null;
+  /** SetterConversation.id, put in Calendly links as utm_content to trace bookings back. */
+  trackingId?: string | null;
   retryDelaysMs: number[];
   /** Filled with every LLM call of the stage, cost included. */
   usage: UsageWithCost[];
@@ -461,7 +463,7 @@ export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<Writ
   // Deterministic last-resort fixes (stray emojis, an extra question…), then judge what would really go out.
   const cleaned = deps.sanitizeBubbles(output.bubbles, vctx);
   validation = deps.validateBubbles(cleaned, vctx);
-  const bubbles = deps.finalizeBubbles(cleaned, harness, { resourceUrl: args.resourceUrl });
+  const bubbles = deps.finalizeBubbles(cleaned, harness, { resourceUrl: args.resourceUrl, trackingId: args.trackingId });
   return { decision, bubbles, validation, repaired, blocked: !validation.ok };
 }
 

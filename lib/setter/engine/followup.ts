@@ -162,6 +162,7 @@ async function runFollowUp(data: FollowUpQueueJob, ctx: FollowUpContext, deps: E
       lessons,
       accountKey: account.username,
       resourceUrl: conversation.resourceUrl,
+      trackingId: conversation.conversationId,
       retryDelaysMs: opts.retryDelaysMs,
       usage,
     },

@@ -55,10 +55,29 @@ async function poll() {
 setTimeout(() => void poll(), 10_000);
 const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
+// Setter bookings: mirror each tracked account's calendar (read-only) and attribute the calls.
+// Off unless GOOGLE_SERVICE_ACCOUNT_JSON is set and an account has a booking calendar.
+const BOOKINGS_INTERVAL_MS = Number(process.env.SETTER_BOOKINGS_INTERVAL_MS ?? 15 * 60_000);
+async function syncBookings() {
+  if (!process.env.GOOGLE_SERVICE_ACCOUNT_JSON) return;
+  try {
+    const { syncAllBookings } = await import("@/lib/setter/bookings/sync");
+    for (const s of await syncAllBookings()) {
+      if (s.error) console.error("[bookings]", s.account, s.error);
+      else if (s.newlyBooked > 0) console.log("[bookings]", s.account, `${s.calls} calls, ${s.attributed} attributed, ${s.newlyBooked} newly booked`);
+    }
+  } catch (error) {
+    console.error("[bookings] sync failed:", error instanceof Error ? error.message : error);
+  }
+}
+setTimeout(() => void syncBookings(), 60_000);
+const bookingsTimer = setInterval(() => void syncBookings(), BOOKINGS_INTERVAL_MS);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
+  clearInterval(bookingsTimer);
   await worker.close();
   process.exit(0);
 }
