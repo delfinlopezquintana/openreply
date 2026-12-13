@@ -59,7 +59,9 @@ export const OrchestratorDecisionDtoSchema = z.object({
   offerId: z.string().describe("Id de la oferta que encaja; cadena vacía si ninguna o no se sabe."),
   offerStatus: OfferFitStatusSchema,
   offerReason: z.string(),
-  commitment: CommitmentSchema,
+  commitment: CommitmentSchema.describe(
+    "Compromiso con el paso que le has propuesto (la llamada, la compra o el recurso gratuito): not_asked (aún no se le ha propuesto), asked (se le ha propuesto y falta su respuesta), yes (ha dicho que sí: «sí», «vale», «pásamelo», «quiero»; entonces toca mandar el enlace), no, unclear."
+  ),
   nameCandidate: z.string().describe("Nombre de pila deducido; cadena vacía si no hay."),
   nameStatus: NameStatusSchema,
   sensitiveFlags: z.array(z.string()),
