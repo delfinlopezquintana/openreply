@@ -287,6 +287,10 @@ export const AirtableFieldMapSchema = z
     waitlistDate: str.optional(),
     /** Single select. */
     stage: str.optional(),
+    /** Text field (e.g. the primary "Nombre") that gets the @username only while it is empty. */
+    displayName: str.optional(),
+    /** Single select: the setter's conversation phase, written with `phaseLabels`. */
+    phase: str.optional(),
   })
   .strict();
 
@@ -309,6 +313,16 @@ export const HarnessCrmAirtableSchema = z
     valueLabels: z.record(str, z.record(str, str)).default({}),
     /** On waitlist: set `fields.stage` to `value`, but only when the current stage is one of `onlyFrom` ("" = empty). */
     waitlistStage: z.object({ value: str, onlyFrom: z.array(str).default([]) }).strict().optional(),
+    /** Setter phase id (CONEXION_INICIAL…) -> label written in `fields.phase`. A phase without a label is not written. */
+    phaseLabels: z.record(str, str).default({}),
+    /** Label written in `fields.phase` while the lead's funnel stage is HANDED_OFF (it wins over `phaseLabels`). */
+    handedOffPhase: str.optional(),
+    /**
+     * Funnel stage of the setter (OPEN, LINK_SENT, SLOT_REQUESTED, CALL_BOOKED…) -> label of `fields.stage`.
+     * It is only written when the current stage of the record is in `onlyFrom` ("" = empty), so a stage set
+     * by hand or by a later step (a booked call, a purchase) is never pulled back.
+     */
+    stageSync: z.object({ labels: z.record(str, str), onlyFrom: z.array(str).default([]) }).strict().optional(),
   })
   .strict();
 export type AirtableCrmConfig = z.infer<typeof HarnessCrmAirtableSchema>;

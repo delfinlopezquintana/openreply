@@ -5,7 +5,8 @@
  * never reads conversation state) and upserts one record per lead:
  *
  *   1. find the record by the participant-id field (then by username, when the id is not there yet);
- *   2. build the fields from the event: username, participant id, score, last activity, categories
+ *   2. build the fields from the event: username, participant id, score, last activity, phase (`phaseLabels`),
+ *      funnel stage (`stageSync`, only forward from the stages it lists), categories
  *      (renamed with `categoryFields` / `valueLabels`; multiple-select values are merged with the
  *      current ones), and, only when the event carries `lead.contact` (consent + policy), e-mail,
  *      phone and the consent trail; with `lead.waitlist` the waitlist checkbox and, if the current
@@ -62,8 +63,28 @@ export function buildAirtableFields(event: CrmEvent, config: AirtableCrmConfig, 
 
   set(f.participantId, lead.participantId);
   set(f.username, lead.username);
+  if (!had(f.displayName)) set(f.displayName, lead.username);
   if (typeof lead.score === "number") set(f.score, lead.score);
   set(f.lastActivity, datePart(event.occurredAt));
+
+  // Phase of the conversation; while the lead is with the owner, the hand-off label instead.
+  if (f.phase) {
+    const phaseLabel = lead.stage === "HANDED_OFF" && config.handedOffPhase ? config.handedOffPhase : lead.phase ? config.phaseLabels[lead.phase] : undefined;
+    set(f.phase, phaseLabel);
+  }
+
+  // Funnel stage, only forward from the stages listed in `onlyFrom`.
+  const stageNow = (): string => {
+    if (!f.stage) return "";
+    const v = current ? current.fields[f.stage] : config.onCreate[f.stage];
+    return typeof v === "string" ? v : "";
+  };
+  const sync = config.stageSync;
+  if (sync && f.stage && lead.stage) {
+    const label = sync.labels[lead.stage];
+    const now = stageNow();
+    if (label && label !== now && sync.onlyFrom.includes(now)) set(f.stage, label);
+  }
 
   for (const [category, value] of Object.entries(lead.categories)) {
     const field = config.categoryFields[category];
@@ -89,11 +110,7 @@ export function buildAirtableFields(event: CrmEvent, config: AirtableCrmConfig, 
     set(f.waitlist, true);
     if (!had(f.waitlistDate)) set(f.waitlistDate, datePart(lead.contact?.consentAt ?? event.occurredAt));
     const rule = config.waitlistStage;
-    if (rule && f.stage) {
-      const stageNow = current ? current.fields[f.stage] : config.onCreate[f.stage];
-      const currentStage = typeof stageNow === "string" ? stageNow : "";
-      if (rule.onlyFrom.includes(currentStage)) set(f.stage, rule.value);
-    }
+    if (rule && f.stage && rule.onlyFrom.includes(stageNow())) set(f.stage, rule.value);
   }
 
   if (!current) {

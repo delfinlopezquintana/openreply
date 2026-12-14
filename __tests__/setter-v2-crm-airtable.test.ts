@@ -351,6 +351,56 @@ describe("Airtable adapter", () => {
   });
 });
 
+describe("Airtable adapter: setter phase and funnel stage (Nahum)", () => {
+  const NAHUM: AirtableCrmConfig = HarnessCrmAirtableSchema.parse({
+    baseId: "appIQDYo18ODVungU",
+    table: "tblHFQ5TZ2gd1b9Bm",
+    fields: { participantId: "ID de Instagram", username: "Instagram", displayName: "Nombre", score: "Puntuación del lead", stage: "Etapa", phase: "Fase del setter" },
+    onCreate: { Etapa: "En conversación" },
+    categoryFields: { offerInterest: "Programa recomendado" },
+    valueLabels: { offerInterest: { integra: "Integra", activa: "Activa tu Metabolismo", no_encaja: "No encaja" } },
+    phaseLabels: { DESCUBRIMIENTO: "Descubrimiento", AGENDAR: "Agendar" },
+    handedOffPhase: "Traspasado a Nahum",
+    stageSync: { labels: { OPEN: "En conversación", LINK_SENT: "Llamada propuesta", CALL_BOOKED: "Llamada agendada" }, onlyFrom: ["", "Lead", "En conversación", "Llamada propuesta"] },
+  });
+  const ev = (stage: string, phase: CrmEvent["lead"]["phase"], categories: Record<string, string> = {}): CrmEvent =>
+    CrmEventSchema.parse({ id: randomUUID(), type: "lead.stage_changed", occurredAt: NOW.toISOString(), client: "nahum", account: "nahummelgar", lead: { participantId: "1784", username: "marta_lopez", stage, phase, score: 6, categories }, previous: {} });
+
+  it("writes the phase label and the program label", () => {
+    const out = buildAirtableFields(ev("OPEN", "DESCUBRIMIENTO", { offerInterest: "activa" }), NAHUM, { id: "r", fields: { Etapa: "Lead" } });
+    expect(out["Fase del setter"]).toBe("Descubrimiento");
+    expect(out["Programa recomendado"]).toBe("Activa tu Metabolismo");
+    expect(out.Etapa).toBe("En conversación");
+  });
+
+  it("writes the hand-off label while the stage is HANDED_OFF and leaves the stage alone", () => {
+    const out = buildAirtableFields(ev("HANDED_OFF", "AGENDAR"), NAHUM, { id: "r", fields: { Etapa: "En conversación" } });
+    expect(out["Fase del setter"]).toBe("Traspasado a Nahum");
+    expect(out).not.toHaveProperty("Etapa");
+  });
+
+  it("fills the display name with the @username only while it is empty", () => {
+    expect(buildAirtableFields(ev("OPEN", "DESCUBRIMIENTO"), NAHUM, null).Nombre).toBe("marta_lopez");
+    expect(buildAirtableFields(ev("OPEN", "DESCUBRIMIENTO"), NAHUM, { id: "r", fields: { Nombre: "Marta" } })).not.toHaveProperty("Nombre");
+  });
+
+  it("skips a phase without a label", () => {
+    expect(buildAirtableFields(ev("OPEN", "OBJECIONES"), NAHUM, null)).not.toHaveProperty("Fase del setter");
+  });
+
+  it("moves the stage forward, never back and never over a later step", () => {
+    expect(buildAirtableFields(ev("LINK_SENT", "AGENDAR"), NAHUM, { id: "r", fields: { Etapa: "En conversación" } }).Etapa).toBe("Llamada propuesta");
+    expect(buildAirtableFields(ev("CALL_BOOKED", "AGENDAR"), NAHUM, { id: "r", fields: { Etapa: "Llamada propuesta" } }).Etapa).toBe("Llamada agendada");
+    expect(buildAirtableFields(ev("OPEN", "AGENDAR"), NAHUM, { id: "r", fields: { Etapa: "Llamada agendada" } })).not.toHaveProperty("Etapa");
+    expect(buildAirtableFields(ev("CALL_BOOKED", "AGENDAR"), NAHUM, { id: "r", fields: { Etapa: "En Activa" } })).not.toHaveProperty("Etapa");
+  });
+
+  it("on create, a later stage wins over the onCreate default", () => {
+    expect(buildAirtableFields(ev("LINK_SENT", "AGENDAR"), NAHUM, null).Etapa).toBe("Llamada propuesta");
+    expect(buildAirtableFields(ev("OPEN", "DESCUBRIMIENTO"), NAHUM, null).Etapa).toBe("En conversación");
+  });
+});
+
 describe("resolveCrmTarget", () => {
   const harness = (crm: Partial<ReturnType<typeof makeTestHarness>["crm"]>) => {
     const base = makeTestHarness();
