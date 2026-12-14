@@ -9,6 +9,7 @@ import {
   foldDiacritics,
   matchKeywords,
   stripSpecialCharacters,
+  isKeywordOnlyReply,
 } from "../lib/utils/keyword-matcher";
 
 describe("stripSpecialCharacters", () => {
@@ -299,5 +300,32 @@ describe("matchKeywords — diacritics", () => {
   it("should not match across different Cyrillic letters", () => {
     // "йод" and "иод" are different words; an unscoped fold would conflate them.
     expect(matchKeywords("иод", ["йод"], true).matched).toBe(false);
+  });
+});
+
+
+describe("isKeywordOnlyReply", () => {
+  it.each([
+    "Yo",
+    "YO 🙋‍♀️",
+    "Yo!!",
+    "Yo xfa\nGracias",
+    "Yo me apunto",
+    "Hola! Yo me apunto 😊",
+    "Guía?",
+    "¿La guía?",
+  ])("counts %j as just the keyword", (text) => {
+    expect(isKeywordOnlyReply(text)).toBe(true);
+  });
+
+  it.each([
+    "Yo tengo 65 años y mucha artrosis. Podría hacer ejercicio de fuerza contigo?",
+    "Y yo y a los 80 y a los 90",
+    "Yo tengo 70 y artrosis",
+    "Me pasas la guía?",
+    "🙋‍♀️",
+    "",
+  ])("reads %j as a real message", (text) => {
+    expect(isKeywordOnlyReply(text)).toBe(false);
   });
 });

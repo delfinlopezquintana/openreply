@@ -31,7 +31,7 @@ import {
 } from "./client";
 import { processSetterReminder, processSetterReply, setterOwnsConversation } from "@/lib/setter/worker";
 import { dispatchSetterV2Job, isSetterV2JobName } from "@/lib/setter/engine/shadow";
-import { followUpHandsOverToSetter, handsOverToSetter, registerCampaignHandover } from "@/lib/setter/campaign";
+import { followUpHandsOverToSetter, handsOverToSetter, registerCampaignHandover, setterTakesCampaignsFor } from "@/lib/setter/campaign";
 import { prisma } from "@/lib/db/client";
 import {
   MetaApiError,
@@ -52,7 +52,7 @@ import {
   hasInstagramCredentials,
   type InstagramContext,
 } from "@/lib/instagram/provider";
-import { matchKeywords } from "@/lib/utils/keyword-matcher";
+import { isKeywordOnlyReply, matchKeywords } from "@/lib/utils/keyword-matcher";
 import { reserveDMSlot, releaseDMSlot } from "@/lib/utils/rate-limiter";
 import {
   releaseWorkspaceDMReservation,
@@ -1410,6 +1410,11 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   });
 
   const dedupeId = `dm:${messageId}`;
+  // Read the whole message: a keyword inside a real message ("Yo tengo 65 años
+  // y artrosis, ¿podría…?") is not the answer to the call to action. When the
+  // setter is on for the account it reads and answers that message itself.
+  const keywordOnly = isKeywordOnlyReply(messageText);
+  let setterReadsIt: boolean | null = null;
 
   for (const automation of automations) {
     const matchResult = automation.matchAnyWord
@@ -1421,6 +1426,14 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
         );
 
     if (!matchResult.matched) continue;
+
+    if (!automation.matchAnyWord && !keywordOnly) {
+      setterReadsIt ??= await setterTakesCampaignsFor(automation.instagramAccount);
+      if (setterReadsIt) {
+        console.log(`[DM Worker] "${matchResult.matchedKeyword}" inside a longer message: left to the setter (${automation.id})`);
+        continue;
+      }
+    }
 
     const existingLog = await prisma.dmLog.findUnique({
       where: {

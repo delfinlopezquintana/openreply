@@ -40,6 +40,7 @@ const h = vi.hoisted(() => {
     eventFindMany: vi.fn(),
     stageCreate: vi.fn(),
     lessonFindMany: vi.fn(),
+    settingsFind: vi.fn(),
   };
 });
 
@@ -51,6 +52,7 @@ vi.mock("@/lib/db/client", () => ({
     setterLesson: { findMany: h.lessonFindMany },
     instagramAccount: { findUnique: h.accountFind },
     automation: { findUnique: h.automationFind },
+    setterAccountSettings: { findUnique: h.settingsFind },
     operationalEvent: { create: vi.fn().mockResolvedValue({}) },
   },
 }));
@@ -289,6 +291,23 @@ describe("keyword campaigns and the setter", () => {
     await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(true);
     process.env.SETTER_DRY_RUN = "true";
     await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+  });
+
+  it("keeps campaigns out of a v2-only account's conversations (no legacy prompt)", async () => {
+    delete process.env.SETTER_PROMPT;
+    process.env.SETTER_V2_ENABLED = "true";
+    h.findUnique.mockResolvedValue({ id: "sc1" });
+    h.settingsFind.mockResolvedValue({ engine: "V2" });
+    try {
+      await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(true);
+      h.settingsFind.mockResolvedValue({ engine: "SHADOW" });
+      await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+      h.settingsFind.mockResolvedValue({ engine: "V2" });
+      h.findUnique.mockResolvedValue(null);
+      await expect(setterOwnsConversation({ accountConnectionId: "acc1", participantId: "p1" })).resolves.toBe(false);
+    } finally {
+      delete process.env.SETTER_V2_ENABLED;
+    }
   });
 
   it("claims a conversation whose last owner message is the template", async () => {

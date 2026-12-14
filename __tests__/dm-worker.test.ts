@@ -93,7 +93,8 @@ vi.mock("@/lib/meta/oauth", () => ({
   decryptToken: mockDecryptToken,
 }));
 
-vi.mock("@/lib/utils/keyword-matcher", () => ({
+vi.mock("@/lib/utils/keyword-matcher", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/utils/keyword-matcher")>()),
   matchKeywords: mockMatchKeywords,
 }));
 
@@ -111,10 +112,11 @@ vi.mock("@/lib/ops/worker-health", () => ({
   recordWorkerAlert: vi.fn(),
 }));
 
-const { mockRegisterHandover } = vi.hoisted(() => ({ mockRegisterHandover: vi.fn() }));
+const { mockRegisterHandover, mockSetterTakesCampaigns } = vi.hoisted(() => ({ mockRegisterHandover: vi.fn(), mockSetterTakesCampaigns: vi.fn() }));
 vi.mock("@/lib/setter/campaign", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/setter/campaign")>()),
   registerCampaignHandover: mockRegisterHandover,
+  setterTakesCampaignsFor: mockSetterTakesCampaigns,
 }));
 
 vi.mock("@/lib/queue/client", () => ({
@@ -1057,6 +1059,38 @@ describe("DM Worker — DM keyword trigger", () => {
     );
     // Never a private reply — there is no comment to reply to.
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("leaves a keyword inside a longer message to the setter when it is on", async () => {
+    mockSetterTakesCampaigns.mockResolvedValueOnce(true);
+
+    const processor = getProcessor();
+    await processor(
+      createMockMessageJob({ messageText: "Yo tengo 65 años y mucha artrosis. Podría hacer ejercicio de fuerza contigo?" })
+    );
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+    expect(mockSendDirectMessageWithLinkButton).not.toHaveBeenCalled();
+  });
+
+  it("still answers a keyword-only DM when the setter is on", async () => {
+    mockSetterTakesCampaigns.mockResolvedValue(true);
+
+    const processor = getProcessor();
+    await processor(createMockMessageJob({ messageText: "Yo me apunto 🙋‍♀️" }));
+
+    expect(mockSendDirectMessage).toHaveBeenCalled();
+    expect(mockSetterTakesCampaigns).not.toHaveBeenCalled();
+    mockSetterTakesCampaigns.mockReset();
+  });
+
+  it("keeps answering longer messages when there is no setter", async () => {
+    mockSetterTakesCampaigns.mockResolvedValueOnce(false);
+
+    const processor = getProcessor();
+    await processor(createMockMessageJob({ messageText: "Hola, me podrías pasar el LINK de la guía por favor" }));
+
+    expect(mockSendDirectMessage).toHaveBeenCalled();
   });
 
   it("should not reply when the DM text matches no keyword", async () => {

@@ -226,3 +226,24 @@ export function matchKeywords(
 
   return { matched: false, matchedKeyword: null };
 }
+
+/** Words a DM may have and still count as just answering a "reply with X" call. */
+export const KEYWORD_REPLY_MAX_WORDS = 4;
+
+/**
+ * Whether a DM that carries a campaign keyword is only the answer to the call
+ * to action ("Yo", "Yo me apunto 🙋‍♀️", "GUÍA porfa"), as opposed to a real
+ * message that happens to contain the word ("Yo tengo 65 años y mucha
+ * artrosis, ¿podría hacer ejercicio contigo?"). The whole message is read:
+ * more than KEYWORD_REPLY_MAX_WORDS words, or a question of more than two
+ * words, is a real message, and a fixed campaign DM ("¡Qué bien que te
+ * apuntes!") would not answer it.
+ */
+export function isKeywordOnlyReply(text: string): boolean {
+  const words = stripSpecialCharacters(normalizeArabicScript(text ?? ""))
+    .split(" ")
+    .filter(Boolean).length;
+  if (words === 0 || words > KEYWORD_REPLY_MAX_WORDS) return false;
+  const asks = /[?¿؟]/u.test(text);
+  return !asks || words <= 2;
+}

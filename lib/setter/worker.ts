@@ -27,6 +27,7 @@ import { generateReply, type SetterHandover, type SetterReply } from "./brain";
 import { slotLookupFor } from "./calendly";
 import { dmLink, sendAlert, type AlertLink } from "./alert";
 import { rememberedConversationId } from "./enqueue";
+import { setterTakesCampaignsFor } from "./campaign";
 import { moveStage, recordOpened, type SetterStage } from "./stages";
 import { loadLessons } from "./lessons";
 import { setterLink } from "./links";
@@ -744,6 +745,20 @@ export async function processSetterReminder(job: Job<SetterReminderJob>): Promis
  * campaign first, and the setter takes the conversation from the person's next
  * message, once there is a record. So decide runs here without that mode.
  */
+/** setterOwnsConversation for an account with no legacy setter: v2 on (engine V2) and a record for this person. */
+async function v2OwnsConversation(accountConnectionId: string, participantId: string): Promise<boolean> {
+  const account = await prisma.instagramAccount.findUnique({
+    where: { id: accountConnectionId },
+    select: { id: true, username: true, provider: true },
+  });
+  if (!account || !(await setterTakesCampaignsFor(account))) return false;
+  const record = await prisma.setterConversation.findUnique({
+    where: { instagramAccountId_participantId: { instagramAccountId: accountConnectionId, participantId } },
+    select: { id: true },
+  });
+  return Boolean(record);
+}
+
 export async function setterOwnsConversation({
   accountConnectionId,
   participantId,
@@ -753,7 +768,11 @@ export async function setterOwnsConversation({
 }): Promise<boolean> {
   if (!accountConnectionId || !getSetterConfig().enabled) return false;
   const found = await findSetterAccount(accountConnectionId);
-  if (!found) return false;
+  // An account run only by setter v2 (no legacy prompt): the campaign hand-over
+  // registers its conversations too (registerCampaignHandover), so a record
+  // means the setter has it. Without this, a "wait for a reply" campaign sent
+  // its fixed reveal over the person's answer (Eva, 14-12-2026).
+  if (!found) return v2OwnsConversation(accountConnectionId, participantId);
   const { config } = found;
   // In dry run the setter sends nothing, so campaigns keep working as before.
   if (config.dryRun) return false;
