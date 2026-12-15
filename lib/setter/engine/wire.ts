@@ -36,7 +36,7 @@ import { repairWriterOutput } from "../agents/writer/repair";
 import { screenInterest } from "../agents/screener/run";
 import { createAnthropicLlm } from "../adapters/anthropic-llm";
 import { createOpenRouterLlm } from "../adapters/openrouter-llm";
-import { createModelRouterLlm, NO_KEY_REASON, type FallbackInfo } from "../adapters/model-router";
+import { createModelRouterLlm } from "../adapters/model-router";
 import { estimateCostMicroUsd } from "./usage";
 import { withRetry, isTransientError } from "./retry";
 import { diffCrmEvents, projectEvent } from "../crm";
@@ -49,15 +49,17 @@ import { createBullFollowUpQueue } from "./followup";
 
 type EnvLike = Record<string, string | undefined>;
 
-// ─── Per-account Anthropic keys ──────────────────────────────────────────────
+// ─── Per-account LLM ports ───────────────────────────────────────────────────
 
 /**
- * One LlmPort per API key (cached). Legacy lets each client pay its own usage through
- * ANTHROPIC_API_KEY__<ACCOUNT>; v2 keeps that by swapping `ctx.llm` per account.
+ * One LlmPort per Anthropic key (cached). Models that are not claude-* (DeepSeek…)
+ * go to OpenRouter; claude-* models only work while an Anthropic key is set
+ * (ANTHROPIC_API_KEY or ANTHROPIC_API_KEY__<ACCOUNT>). There is no fallback to
+ * Claude: a failed OpenRouter call is an error (decision of Delfín, 16/12/2026).
  */
 export function createLlmByAccount(
   env: EnvLike,
-  factory: (apiKey: string | undefined) => LlmPort = (apiKey) => createAnthropicLlm({ apiKey }),
+  factory: (apiKey: string) => LlmPort = (apiKey) => createAnthropicLlm({ apiKey }),
   openRouterFactory: (apiKey: string) => LlmPort = (apiKey) =>
     // Health data: only providers with zero data retention that honour every parameter.
     createOpenRouterLlm({ apiKey, provider: { zdr: true } })
@@ -66,23 +68,12 @@ export function createLlmByAccount(
   const byKey = new Map<string, LlmPort>();
   const openRouterKey = env.OPENROUTER_API_KEY?.trim() || null;
   const other = openRouterKey ? openRouterFactory(openRouterKey) : null;
-  const fallbackModel = env.SETTER_LLM_FALLBACK_MODEL?.trim() || undefined;
-  let warnedNoKey = false;
-  const onFallback = (f: FallbackInfo) => {
-    if (f.reason === NO_KEY_REASON) {
-      // Expected until the key is set: the harness already names DeepSeek, Claude answers. Say it once.
-      if (warnedNoKey) return;
-      warnedNoKey = true;
-    }
-    console.warn(`[setter-v2] ${f.agent}: ${f.model} falló, se usa ${f.fallbackModel} (${f.reason})`);
-  };
   return (accountKey: string | null | undefined): LlmPort => {
-    const key = v2env.anthropicKeyFor(accountKey) ?? undefined;
-    const cacheKey = key ?? "__default__";
+    const key = v2env.anthropicKeyFor(accountKey);
+    const cacheKey = key ?? "__no_claude__";
     let port = byKey.get(cacheKey);
     if (!port) {
-      // claude-* models go to the account's Anthropic key; any other model id to OpenRouter.
-      port = createModelRouterLlm({ claude: factory(key), other, fallbackModel, onFallback });
+      port = createModelRouterLlm({ claude: key ? factory(key) : null, other });
       byKey.set(cacheKey, port);
     }
     return port;

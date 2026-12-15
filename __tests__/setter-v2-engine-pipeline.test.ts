@@ -317,12 +317,15 @@ describe("runTurn: actions", () => {
     expect(kit.channel.sent).toHaveLength(2);
   });
 
-  it("a writing action without a brief ends in a hand-off, not in a crash", async () => {
+  it("a writing action without a brief ends in an ERROR turn that keeps the conversation active, not in a crash", async () => {
     const kit = makeKit();
     kit.orchestratorAnswer.current = () => makeDecision({ brief: null });
     const result = completed(await runTurn(kit.job, kit.deps));
     expect(result.turnOutcome).toBe("ERROR");
-    expect(kit.alerts.owner).toHaveLength(1);
+    expect(result.action).toBe("NO_REPLY");
+    expect(kit.alerts.owner).toHaveLength(0);
+    expect(kit.alerts.reviewer).toHaveLength(1);
+    expect(kit.store.turns[0].legacy).toBeNull();
     expect(kit.store.turns[0].record.error).toContain("brief");
   });
 });
@@ -352,26 +355,42 @@ describe("runTurn: errors", () => {
     expect(completed(await runTurn(kit.job, kit.deps)).turnOutcome).toBe("SENT");
   });
 
-  it("on the final attempt a transient error becomes a hand-off for a technical error", async () => {
+  it("on the final attempt a transient error keeps the conversation active and alerts the reviewer, never the owner", async () => {
     const kit = makeKit();
     kit.orchestratorAnswer.current = () => {
       throw transientError();
     };
     const result = completed(await runTurn({ ...kit.job, finalAttempt: true }, kit.deps));
     expect(result.turnOutcome).toBe("ERROR");
-    expect(kit.alerts.owner[0].message.text).toContain("error técnico");
-    expect(kit.store.turns[0].legacy).toMatchObject({ status: "HANDED_OFF" });
+    expect(kit.alerts.owner).toHaveLength(0);
+    expect(kit.alerts.reviewer[0].message.text).toContain("error técnico");
+    expect(kit.alerts.reviewer[0].message.text).toContain("sigue activa");
+    expect(kit.store.turns[0].legacy).toBeNull();
     expect(kit.channel.sent).toHaveLength(0);
   });
 
-  it("a non-transient error (refusal, bad schema) hands off at once", async () => {
+  it("a non-transient error (expired key, bad schema) fails at once, without hand-off", async () => {
     const kit = makeKit();
     kit.orchestratorAnswer.current = () => {
-      throw new Error("schema mismatch");
+      throw new Error("OpenRouter 401: API key expired.");
     };
     const result = completed(await runTurn(kit.job, kit.deps));
     expect(result.turnOutcome).toBe("ERROR");
-    expect(kit.alerts.owner).toHaveLength(1);
+    expect(kit.alerts.owner).toHaveLength(0);
+    expect(kit.alerts.reviewer).toHaveLength(1);
+    expect(kit.alerts.reviewer[0].message.details?.join(" ")).toContain("401");
+    expect(kit.store.turns[0].legacy).toBeNull();
+  });
+
+  it("an outage alerts the reviewer once an hour per account, not once per message", async () => {
+    const kit = makeKit();
+    kit.orchestratorAnswer.current = () => {
+      throw new Error("OpenRouter 401: API key expired.");
+    };
+    await runTurn(kit.job, kit.deps);
+    await runTurn({ ...kit.job, triggerMessageId: "otro-mensaje" }, kit.deps);
+    expect(kit.store.turns).toHaveLength(2);
+    expect(kit.alerts.reviewer).toHaveLength(1);
   });
 });
 

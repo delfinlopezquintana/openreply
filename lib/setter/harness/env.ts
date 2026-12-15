@@ -8,12 +8,11 @@
  *
  *   SETTER_V2_ENABLED          master switch of the v2 engine (default off)
  *   REDIS_URL                  redis:// or rediss:// (required when enabled)
- *   ANTHROPIC_API_KEY          general key; ANTHROPIC_API_KEY__<ACCOUNT> per account
- *   OPENROUTER_API_KEY         optional: models whose id is not claude-* (DeepSeek…) go
- *                              to OpenRouter; without it they fall back to Claude
- *   SETTER_LLM_FALLBACK_MODEL  optional: one Claude model for every role when an
- *                              OpenRouter call fails (default: Opus for the
- *                              orchestrator, Sonnet for the writer and repair)
+ *   OPENROUTER_API_KEY         models whose id is not claude-* (DeepSeek…), the default
+ *   ANTHROPIC_API_KEY          optional: only for a harness that names a claude-* model;
+ *                              ANTHROPIC_API_KEY__<ACCOUNT> per account. No fallback to
+ *                              Claude: without a key, a claude-* model is an error.
+ *                              With SETTER_V2_ENABLED=true at least one of the two is required.
  *   SETTER_CRM_SECRET__<X>     HMAC secrets for CRM webhooks; the harness
  *                              names one in `crm.secretEnv`
  */
@@ -112,8 +111,8 @@ export function readV2Env(env: EnvLike = process.env): V2Env {
   const redis = parsed.success ? parsed.data.REDIS_URL : null;
   if (enabled) {
     if (!redis) problems.push("REDIS_URL: obligatoria con SETTER_V2_ENABLED=true");
-    if (!general && Object.keys(accountAnthropicKeys).length === 0) {
-      problems.push("ANTHROPIC_API_KEY (o ANTHROPIC_API_KEY__<CUENTA>): obligatoria con SETTER_V2_ENABLED=true");
+    if (!clean(env.OPENROUTER_API_KEY) && !general && Object.keys(accountAnthropicKeys).length === 0) {
+      problems.push("OPENROUTER_API_KEY (o una clave de Anthropic): obligatoria con SETTER_V2_ENABLED=true");
     }
   }
   if (problems.length > 0) throw new V2EnvError(problems);

@@ -30,11 +30,17 @@ describe("readV2Env", () => {
     expect(problemsOf({ SETTER_V2_ENABLED: "quizás" })[0]).toMatch(/SETTER_V2_ENABLED/);
   });
 
-  it("enabled needs Redis and an Anthropic key, and lists every problem", () => {
+  it("enabled needs Redis and a model key (OpenRouter or Anthropic), and lists every problem", () => {
     const problems = problemsOf({ SETTER_V2_ENABLED: "true" });
     expect(problems).toHaveLength(2);
     expect(problems.join("\n")).toMatch(/REDIS_URL/);
-    expect(problems.join("\n")).toMatch(/ANTHROPIC_API_KEY/);
+    expect(problems.join("\n")).toMatch(/OPENROUTER_API_KEY/);
+  });
+
+  it("an OpenRouter key alone is enough: Claude stays off", () => {
+    const v = readV2Env({ SETTER_V2_ENABLED: "true", REDIS_URL: "redis://localhost:6379", OPENROUTER_API_KEY: "or-key" });
+    expect(v.enabled).toBe(true);
+    expect(v.anthropicKeyFor("nahummelgar")).toBeFalsy();
   });
 
   it("validates the REDIS_URL scheme", () => {

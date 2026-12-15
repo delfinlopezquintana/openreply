@@ -36,15 +36,17 @@ runtime:
     maxHours: 22
   canaryNewConversations: false
 
-# Reparto (decisión de Delfín, 09/12/2026): el orquestador, que razona la venta y decide, es Opus;
-# el redactor, que ejecuta el brief con la voz del cliente, es Sonnet.
+# Desde el 16/12/2026 (decisión de Delfín) el setter no usa Claude: orquestador y redactor van con
+# DeepSeek V4.1 Flash por OpenRouter, sin respaldo a Claude (prueba del 13/12 en
+# _sistema/setter-dms/banco-modelos/). Un cliente solo puede pedir un claude-* si hay clave de
+# Anthropic en Railway. El juez solo lo usan las simulaciones locales.
 models:
   orchestrator:
-    model: claude-opus-5-5
+    model: deepseek/deepseek-v4.1-flash-1017
     effort: medium
     maxTokens: 8000
   writer:
-    model: claude-sonnet-5-5
+    model: deepseek/deepseek-v4.1-flash-1017
     effort: medium
     maxTokens: 4000
   judge:
@@ -69,7 +71,7 @@ models:
       outputPerMTok: 0.5
       cacheReadPerMTok: 0.01
       cacheWritePerMTok: 0.2
-    # Los modelos que no son claude-* van por OpenRouter (ver lib/setter/harness/env.ts); si fallan, respaldo en Claude.
+    # Los modelos que no son claude-* van por OpenRouter (ver lib/setter/harness/env.ts); si fallan, no hay respaldo.
     # Precio de lista de OpenRouter a 2026-12 (el real depende del proveedor que sirva la llamada).
     deepseek/deepseek-v4.1-flash-1017:
       inputPerMTok: 0.15

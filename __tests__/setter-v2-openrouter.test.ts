@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createOpenRouterLlm, extractJson, strictJsonSchema } from "@/lib/setter/adapters/openrouter-llm";
-import { createModelRouterLlm, isClaudeModel } from "@/lib/setter/adapters/model-router";
+import { createModelRouterLlm, isClaudeModel, LlmNotConfiguredError } from "@/lib/setter/adapters/model-router";
 import { LlmSchemaError, LlmTransientError, type LlmParseRequest, type LlmPort } from "@/lib/setter/ports/llm";
 import { OrchestratorDecisionDtoSchema } from "@/lib/setter/agents/orchestrator/decision-dto";
 
@@ -115,32 +115,32 @@ describe("model-router", () => {
     expect(await llm.parse(req())).toBe("other");
   });
 
-  it("retries once on the Claude fallback when the other provider fails", async () => {
+  it("never falls back to Claude when the other provider fails", async () => {
     const claude = port(async () => "claude");
+    const broken = new LlmSchemaError("roto");
     const other = port(async () => {
-      throw new LlmSchemaError("roto");
+      throw broken;
     });
-    const onFallback = vi.fn();
-    const llm = createModelRouterLlm({ claude, other, fallbackModel: "claude-sonnet-5-5", onFallback });
-    expect(await llm.parse(req())).toBe("claude");
-    expect(claude.parse).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-sonnet-5-5", agent: "writer" }));
-    expect(onFallback).toHaveBeenCalledWith(expect.objectContaining({ model: "deepseek/deepseek-v4.1-flash-1017", reason: expect.stringContaining("roto") }));
+    await expect(createModelRouterLlm({ claude, other }).parse(req())).rejects.toBe(broken);
+    expect(claude.parse).not.toHaveBeenCalled();
   });
 
-  it("without a fixed fallback, each role falls back to its own Claude model", async () => {
+  it("without an OpenRouter key, a non-Claude model is a configuration error, not a call to Claude", async () => {
     const claude = port(async () => "claude");
-    const llm = createModelRouterLlm({ claude, other: null });
-    await llm.parse(req({ agent: "orchestrator" }));
-    await llm.parse(req({ agent: "writer" }));
-    await llm.parse(req({ agent: "repair" }));
-    expect(claude.parse.mock.calls.map((c) => (c[0] as { model: string }).model)).toEqual([
-      "claude-opus-5-5",
-      "claude-sonnet-5-5",
-      "claude-sonnet-5-5",
-    ]);
+    const e = await createModelRouterLlm({ claude, other: null }).parse(req({ agent: "orchestrator" })).catch((x) => x);
+    expect(e).toBeInstanceOf(LlmNotConfiguredError);
+    expect(String(e)).toMatch(/OPENROUTER_API_KEY/);
+    expect(claude.parse).not.toHaveBeenCalled();
   });
 
-  it("does not fall back on an abort", async () => {
+  it("without an Anthropic key, a claude-* model is a configuration error", async () => {
+    const other = port(async () => "other");
+    const e = await createModelRouterLlm({ claude: null, other }).parse(req({ model: "claude-opus-5-5" })).catch((x) => x);
+    expect(e).toBeInstanceOf(LlmNotConfiguredError);
+    expect(other.parse).not.toHaveBeenCalled();
+  });
+
+  it("passes an abort through", async () => {
     const claude = port(async () => "claude");
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
     const other = port(async () => {

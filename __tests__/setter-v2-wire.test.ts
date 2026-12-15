@@ -44,29 +44,27 @@ describe("setter v2 wiring", () => {
     expect(claude.parse).not.toHaveBeenCalled();
   });
 
-  it("falls back to Claude when there is no OpenRouter key", async () => {
+  it("never calls Claude for a non-Claude model, even without an OpenRouter key", async () => {
     const claude = fakePort("claude");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general", SETTER_LLM_FALLBACK_MODEL: "claude-opus-5-5" }, () => claude);
-    await llmFor(null).parse({ agent: "writer", model: "deepseek/deepseek-v4.1-flash-1017" } as Parameters<LlmPort["parse"]>[0]);
-    expect(claude.parse).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-opus-5-5" }));
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general" }, () => claude);
+    const e = await llmFor(null)
+      .parse({ agent: "writer", model: "deepseek/deepseek-v4.1-flash-1017" } as Parameters<LlmPort["parse"]>[0])
+      .catch((x) => x);
+    expect(String(e)).toMatch(/OPENROUTER_API_KEY/);
+    expect(claude.parse).not.toHaveBeenCalled();
   });
 
-  it("without a key, keeps each role on its usual Claude model and warns only once", async () => {
-    const claude = fakePort("claude");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const llmFor = createLlmByAccount({ ANTHROPIC_API_KEY: "sk-general" }, () => claude);
-    const model = "deepseek/deepseek-v4.1-flash-1017";
-    await llmFor(null).parse({ agent: "orchestrator", model } as Parameters<LlmPort["parse"]>[0]);
-    await llmFor(null).parse({ agent: "writer", model } as Parameters<LlmPort["parse"]>[0]);
-    expect((claude.parse as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[0] as { model: string }).model)).toEqual([
-      "claude-opus-5-5",
-      "claude-sonnet-5-5",
-    ]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+  it("without any Anthropic key, Claude is never built and a claude-* model fails", async () => {
+    const factory = vi.fn(() => fakePort("claude"));
+    const other = fakePort("other");
+    const llmFor = createLlmByAccount({ OPENROUTER_API_KEY: "sk-or-x" }, factory, () => other);
+    await llmFor("nahummelgar").parse({ agent: "writer", model: "deepseek/deepseek-v4.1-flash-1017" } as Parameters<LlmPort["parse"]>[0]);
+    expect(other.parse).toHaveBeenCalledTimes(1);
+    const e = await llmFor("nahummelgar")
+      .parse({ agent: "orchestrator", model: "claude-opus-5-5" } as Parameters<LlmPort["parse"]>[0])
+      .catch((x) => x);
+    expect(String(e)).toMatch(/Claude desactivado/);
+    expect(factory).not.toHaveBeenCalled();
   });
 
   it("withAccountLlm swaps ctx.llm for the account's port", async () => {

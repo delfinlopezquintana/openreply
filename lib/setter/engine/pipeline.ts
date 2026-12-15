@@ -305,40 +305,28 @@ function safetyTurn(env: TurnEnv, safety: { kind: "crisis" | "minor"; matched: s
 // ─── Failure ─────────────────────────────────────────────────────────────────
 
 /** Transient errors go back to the queue; anything else (or the last attempt) ends in a hand-off. */
+/**
+ * Last "the setter could not answer" alert per account (ms), so an outage sends one alert
+ * an hour, not one per message. Kept per alerts port: one in production, a new one per test.
+ */
+const lastFailureAlertAt = new WeakMap<object, Map<string, number>>();
+const FAILURE_ALERT_EVERY_MS = 60 * 60 * 1000;
+
+/**
+ * The turn could not be produced (the model failed even after the retries, or its
+ * decision made no sense). Since 16/12/2026 (decision of Delfín, no Claude fallback)
+ * the conversation is NOT handed to the owner: it stays ACTIVE, so the setter
+ * answers again with the person's next message, and the reviewer (Delfín) gets
+ * one alert an hour per account to fix the cause (key, credit, provider).
+ */
 async function failTurn(env: TurnEnv, error: unknown): Promise<TurnResult> {
   const { deps, job, harness, state } = env;
   const transient = deps.isTransientError(error);
   if (transient && !job.finalAttempt) throw error;
 
   const message = error instanceof Error ? error.message : String(error);
-  const reason = error instanceof TurnFailure || !transient ? "no he sabido qué contestar" : "error técnico";
-  const decision = buildForcedDecision({ state, action: "HANDOFF", flag: "", reason, phaseReason: reason });
-  await deliverTurn(
-    {
-      mode: job.mode,
-      job,
-      harness,
-      decision,
-      bubbles: [],
-      thread: env.thread,
-      conversation: env.conversation,
-      now: env.now,
-      waitMs: 0,
-      isLockLost: env.isLockLost,
-    },
-    deps
-  );
-  const patch = legacyPatchFor({
-    mode: job.mode,
-    decision,
-    outcome: "HANDOFF",
-    sent: [],
-    handoffReason: reason,
-    harness,
-    lastInbound: lastIncomingMessage(env.thread),
-    now: env.now,
-    stageMoves: [],
-  });
+  const reason = error instanceof TurnFailure ? "no he sabido qué contestar" : "error técnico";
+  const decision = buildForcedDecision({ state, action: "NO_REPLY", flag: "", reason, phaseReason: reason });
   const turn = buildTurnRecord({
     job,
     conversationId: env.conversation.conversationId,
@@ -354,9 +342,38 @@ async function failTurn(env: TurnEnv, error: unknown): Promise<TurnResult> {
     error: message.slice(0, 500),
     latencyMs: deps.ports.clock.now().getTime() - env.startedAtMs,
   });
-  const saved = await deps.ports.store.saveTurnTx({ turn, usage: env.usage, state: null, expectedStateVersion: null, legacy: patch, crmEvents: [] });
+  // legacy: null = the SetterConversation row is not touched: it stays ACTIVE.
+  const saved = await deps.ports.store.saveTurnTx({ turn, usage: env.usage, state: null, expectedStateVersion: null, legacy: null, crmEvents: [] });
   if (!saved.ok) return { outcome: "duplicate" };
-  return { outcome: "completed", turnOutcome: "ERROR", turnId: saved.turnId, action: "HANDOFF", bubbles: [], outboxIds: [], followUpAt: null };
+  console.error(`[setter-v2] ${job.accountUsername ?? job.instagramAccountId}: no se ha podido contestar (${reason}): ${message.slice(0, 300)}`);
+  if (job.mode !== "SHADOW") await alertFailure(env, reason, message);
+  return { outcome: "completed", turnOutcome: "ERROR", turnId: saved.turnId, action: "NO_REPLY", bubbles: [], outboxIds: [], followUpAt: null };
+}
+
+async function alertFailure(env: TurnEnv, reason: string, message: string): Promise<void> {
+  const { deps, job } = env;
+  const nowMs = deps.ports.clock.now().getTime();
+  let sent = lastFailureAlertAt.get(deps.ports.alerts);
+  if (!sent) lastFailureAlertAt.set(deps.ports.alerts, (sent = new Map()));
+  const last = sent.get(job.instagramAccountId);
+  if (last !== undefined && nowMs - last < FAILURE_ALERT_EVERY_MS) return;
+  sent.set(job.instagramAccountId, nowMs);
+  const account = job.accountUsername ?? "la cuenta";
+  try {
+    await deps.ports.alerts.notifyReviewer(job.instagramAccountId, {
+      subject: `Setter de ${account}: no ha podido contestar`,
+      text:
+        `El setter de ${account} no ha podido contestar un mensaje (${reason}). ` +
+        `La conversación sigue activa: el setter la retoma con el siguiente mensaje de esa persona. ` +
+        `Si el fallo es del modelo (clave, saldo o proveedor de OpenRouter), arréglalo cuanto antes. ` +
+        `No se repite este aviso para esta cuenta durante una hora.`,
+      details: [`Error: ${message.slice(0, 300)}`],
+      links: [{ label: "Abrir el chat", url: deps.links.dm(env.conversation.participantUsername) }],
+      urgent: true,
+    });
+  } catch (e) {
+    console.error("[setter-v2] no se pudo enviar el aviso de fallo:", e instanceof Error ? e.message : e);
+  }
 }
 
 // ─── Effects and persistence ─────────────────────────────────────────────────
