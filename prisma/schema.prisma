@@ -586,6 +586,8 @@ model SetterAccountSettings {
   /// Google Calendar id (usually the owner's e-mail) where every call lands,
   /// shared read-only with the service account; null = no booking tracking.
   bookingCalendarId      String?
+  /// Where the pre-call brief goes (one e-mail an hour before each booked call); null = off.
+  preCallEmail           String?
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 }
@@ -735,6 +737,8 @@ model SetterBooking {
   /// Marked by hand as not a setter call (a personal event, a client session…).
   excluded           Boolean   @default(false)
   note               String?
+  /// When the pre-call brief was sent to the owner (null = not yet).
+  preCallSentAt      DateTime?
   lastSeenAt         DateTime  @default(now())
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt

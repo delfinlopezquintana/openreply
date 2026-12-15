@@ -73,11 +73,32 @@ async function syncBookings() {
 setTimeout(() => void syncBookings(), 60_000);
 const bookingsTimer = setInterval(() => void syncBookings(), BOOKINGS_INTERVAL_MS);
 
+// Pre-call brief: an e-mail to the owner an hour before each booked call.
+// Off unless an account has preCallEmail and the mail provider is configured.
+const PRECALL_INTERVAL_MS = Number(process.env.SETTER_PRECALL_INTERVAL_MS ?? 5 * 60_000);
+let precallRunning = false;
+async function sendPreCallBriefs() {
+  if (precallRunning) return;
+  precallRunning = true;
+  try {
+    const { runPreCallBriefs } = await import("@/lib/setter/bookings/precall-run");
+    const s = await runPreCallBriefs();
+    if (s.sent || s.failed) console.log("[precall]", s);
+  } catch (error) {
+    console.error("[precall] run failed:", error instanceof Error ? error.message : error);
+  } finally {
+    precallRunning = false;
+  }
+}
+setTimeout(() => void sendPreCallBriefs(), 90_000);
+const precallTimer = setInterval(() => void sendPreCallBriefs(), PRECALL_INTERVAL_MS);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
   clearInterval(bookingsTimer);
+  clearInterval(precallTimer);
   await worker.close();
   process.exit(0);
 }
