@@ -588,6 +588,8 @@ model SetterAccountSettings {
   bookingCalendarId      String?
   /// Where the pre-call brief goes (one e-mail an hour before each booked call); null = off.
   preCallEmail           String?
+  /// Time zone the pre-call brief shows the hour in (where the owner is); null = the harness one.
+  preCallTimeZone        String?
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 }

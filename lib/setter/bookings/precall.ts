@@ -181,6 +181,11 @@ function hourOf(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("es-ES", { timeZone, hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+/** "GMT+8", to say which hour it is. */
+function zoneOf(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("es-ES", { timeZone, timeZoneName: "short" }).formatToParts(date).find((p) => p.type === "timeZoneName")?.value ?? timeZone;
+}
+
 function dayOf(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("es-ES", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(date);
 }
@@ -193,7 +198,7 @@ export function renderPreCallEmail(input: PreCallEmailInput): { subject: string;
   const program = input.program ?? input.crm?.program ?? null;
 
   const facts: [string, string][] = [
-    ["Cuándo", `${dayOf(input.startAt, input.timeZone)}, a las ${hour}`],
+    ["Cuándo", `${dayOf(input.startAt, input.timeZone)}, a las ${hour} (${zoneOf(input.startAt, input.timeZone)})`],
     ["Nombre", input.name?.trim() || "—"],
     ["Instagram", input.username ? `@${input.username}` : "—"],
     ["Email", input.emails.join(", ") || "—"],

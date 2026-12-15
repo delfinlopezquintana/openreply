@@ -4,10 +4,12 @@
  * y el enlace a su ficha del CRM. Lo envía el worker; esto lo activa y lo prueba.
  * Lee la base de datos (DATABASE_URL), así que se lanza con Railway:
  *
- *   npx tsx scripts/setter-precall.ts activar --cuenta nahummelgar --email correo@gmail.com
+ *   npx tsx scripts/setter-precall.ts activar --cuenta nahummelgar --email correo@gmail.com [--zona Asia/Makassar]
  *   npx tsx scripts/setter-precall.ts desactivar --cuenta nahummelgar
  *   npx tsx scripts/setter-precall.ts probar --cuenta nahummelgar --para otro@correo.com [--reserva <id>] [--sin-setter]
  *
+ * --zona   zona horaria de la hora del email, la de donde está el dueño (Bali: Asia/Makassar);
+ *          sin ella, la del arnés.
  * probar   manda a --para el email de una llamada (por defecto, la próxima del setter; con
  *          --sin-setter, la próxima que no viene del setter) sin marcarla como avisada.
  */
@@ -27,7 +29,12 @@ async function main() {
   if (command === "activar" || command === "desactivar") {
     const email = command === "activar" ? arg("email")?.trim() : null;
     if (command === "activar" && !email?.includes("@")) throw new Error("Falta --email");
-    await prisma.setterAccountSettings.update({ where: { instagramAccountId: account.id }, data: { preCallEmail: email } });
+    const zona = arg("zona")?.trim();
+    if (zona) new Intl.DateTimeFormat("es-ES", { timeZone: zona }); // throws on an unknown zone
+    await prisma.setterAccountSettings.update({
+      where: { instagramAccountId: account.id },
+      data: { preCallEmail: email, ...(zona ? { preCallTimeZone: zona } : {}) },
+    });
     console.log(command === "activar" ? `Aviso antes de cada llamada ACTIVADO para @${name}.` : `Aviso DESACTIVADO para @${name}.`);
   } else if (command === "probar") {
     const to = arg("para")?.trim();

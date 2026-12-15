@@ -107,6 +107,7 @@ describe("renderPreCallEmail", () => {
   it("puts the hour in the owner's zone, the quotes, health and the CRM link", () => {
     const mail = renderPreCallEmail(base);
     expect(mail.subject).toBe("En 1 hora: llamada con Ana (17:30)");
+    expect(mail.text).toContain("a las 17:30 (CET)");
     expect(mail.text).toContain("«el precio me echa un poco para atrás»");
     expect(mail.text).toContain("SALUD (lo que contó)\n- Hipotiroidismo");
     expect(mail.text).toContain("Ficha en el CRM: https://airtable.com/appX/tblY/recZ");
@@ -115,6 +116,12 @@ describe("renderPreCallEmail", () => {
     expect(mail.html).toContain("https://instagram.com/ana_fit");
     expect(mail.html).toContain("&lt;rápido&gt;");
     expect(mail.html).not.toContain("<rápido>");
+  });
+
+  it("shows the hour where the owner is (Bali)", () => {
+    const mail = renderPreCallEmail({ ...base, timeZone: "Asia/Makassar" });
+    expect(mail.subject).toBe("En 1 hora: llamada con Ana (00:30)");
+    expect(mail.text).toContain("miércoles, 16 de diciembre, a las 00:30 (GMT+8)");
   });
 
   it("says when she told nothing about health", () => {

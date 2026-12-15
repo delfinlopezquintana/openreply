@@ -56,7 +56,7 @@ export async function buildPreCallMail(bookingId: string, env: Env = process.env
     console.error("[precall] harness:", error instanceof Error ? error.message : error);
   }
   const ownerName = harness?.client.ownerName ?? username;
-  const timeZone = harness?.client.timeZone ?? "Europe/Madrid";
+  const timeZone = settings?.preCallTimeZone ?? harness?.client.timeZone ?? "Europe/Madrid";
 
   const conv = booking.conversationId ? await prisma.setterConversation.findUnique({ where: { id: booking.conversationId } }) : null;
   const state = conv ? await prisma.setterConversationState.findUnique({ where: { conversationId: conv.id } }) : null;
@@ -85,7 +85,7 @@ export async function buildPreCallMail(bookingId: string, env: Env = process.env
           thread,
           llm: llmFor(username),
           facts: {
-            callAt: new Intl.DateTimeFormat("es-ES", { timeZone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(booking.startAt),
+            callAt: new Intl.DateTimeFormat("es-ES", { timeZone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(booking.startAt),
             phase: state?.phase ?? conv.phase,
             score: state?.score ?? null,
             program: programLabel(conv.program),
