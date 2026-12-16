@@ -93,12 +93,35 @@ async function sendPreCallBriefs() {
 setTimeout(() => void sendPreCallBriefs(), 90_000);
 const precallTimer = setInterval(() => void sendPreCallBriefs(), PRECALL_INTERVAL_MS);
 
+// New newsletter subscribers (Hostinger Reach) → an e-mail to the owner.
+// Off unless HOSTINGER_API_TOKEN and a NEWSLETTER_REACH_PROFILE__<CUENTA> are set.
+const NEWSLETTER_INTERVAL_MS = Number(process.env.NEWSLETTER_NOTICE_INTERVAL_MS ?? 10 * 60_000);
+let newsletterRunning = false;
+async function sendNewsletterNotices() {
+  if (newsletterRunning || !process.env.HOSTINGER_API_TOKEN) return;
+  newsletterRunning = true;
+  try {
+    const { runNewsletterNotices } = await import("@/lib/setter/newsletter");
+    for (const s of await runNewsletterNotices()) {
+      if (s.error) console.error("[newsletter]", s.suffix, s.error);
+      else if (s.announced) console.log("[newsletter]", s.suffix, `${s.announced} announced`);
+    }
+  } catch (error) {
+    console.error("[newsletter] run failed:", error instanceof Error ? error.message : error);
+  } finally {
+    newsletterRunning = false;
+  }
+}
+setTimeout(() => void sendNewsletterNotices(), 120_000);
+const newsletterTimer = setInterval(() => void sendNewsletterNotices(), NEWSLETTER_INTERVAL_MS);
+
 async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
   clearInterval(bookingsTimer);
   clearInterval(precallTimer);
+  clearInterval(newsletterTimer);
   await worker.close();
   process.exit(0);
 }

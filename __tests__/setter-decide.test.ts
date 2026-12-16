@@ -347,6 +347,17 @@ describe("setter taking new conversations (SETTER_TAKE_NEW_CONVERSATIONS)", () =
     expect(decide({ ...fresh, state: null, thread: withText })).toEqual({ action: "ignore", reason: "owner_typed_before" });
   });
 
+  it("hands a voice note to the owner, also when a stranger starts with one", () => {
+    const audio = { attachmentTypes: ["audio"], hasAttachments: true };
+    expect(decide({ ...fresh, state: null, thread: [msg("incoming", "", 5, audio)] })).toEqual({ action: "handoff", reason: "audio" });
+    // With words typed beside it, the setter answers what she wrote.
+    const withText = [msg("incoming", "", 6, audio), msg("incoming", "hola, te cuento por audio lo que me pasa con la tripa", 5)];
+    expect(decide({ ...fresh, state: null, thread: withText })).toMatchObject({ action: "reply" });
+    // A stranger's photo alone is still left as it is.
+    const photo = [msg("incoming", "", 5, { attachmentTypes: ["image"], hasAttachments: true })];
+    expect(decide({ ...fresh, state: null, thread: photo })).toEqual({ action: "ignore", reason: "no_text" });
+  });
+
   it("lets the campaign answer first: its guide is the newest message", () => {
     const thread = [msg("incoming", "PROTOCOLO", 3), msg("outgoing", "¡Aquí tienes la guía!", 2, { sentVia: "api" })];
     expect(decide({ ...fresh, state: null, thread })).toEqual({ action: "ignore", reason: "already_answered" });

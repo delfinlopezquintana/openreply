@@ -218,6 +218,10 @@ writer:
   bannedPatterns:
     - transforma(r)? tu vida
     - desbloque(a|ar) tu potencial
+    # 16/12/2026 (Delfín): el setter no ve las historias y nunca lo dice ni pregunta cuál era (traspaso story_needs_context).
+    - '\b(qu[eé]|cu[aá]l) historia\b'
+    - '\bcu[aá]l era la historia\b'
+    - '\bno (s[eé]|tengo claro|veo|puedo ver)\b.{0,30}\bhistoria\b'
   greetingGapHours: 12
 
 rules:
@@ -271,6 +275,12 @@ rules:
       urgent: false
     - id: knows_owner
       when: Ya conoce a la persona de la cuenta (es o fue clienta, amiga o conocida) o ya tuvo la llamada.
+      message: null
+      urgent: false
+    # 16/12/2026 (Delfín): a «cuántas veces y cuánto tiempo» (historia de hipopresivos de Nahum) el setter contestó
+    # «No sé a qué historia te refieres, dime cuál era». Lo que solo se entiende viendo la historia es del dueño.
+    - id: story_needs_context
+      when: Su mensaje responde a una historia de la cuenta («[respuesta a una historia tuya]», o el origen lo dice) y solo se entiende viéndola. Pregunta por lo que sale en ella sin nombrarlo («cuántas veces y cuánto tiempo», «qué es eso», «dónde lo compras», «qué marca es», «cómo se hace», «y eso para qué sirve»), o reacciona a algo concreto que no sabes qué es («qué bueno», «yo también lo hago», «jajaja»). También si en un mensaje posterior aclara el tema pero su pregunta sigue dependiendo de lo que se enseñó. No es este traspaso si se entiende sola, sin la historia (cuenta su caso o un síntoma, pide una guía o un recurso, pregunta por un programa o por cómo se trabaja, solo saluda o pide info, o escribe la palabra de una campaña, o ya hay una apertura de campaña en la conversación); entonces contestas a lo que dice.
       message: null
       urgent: false
   close:

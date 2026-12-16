@@ -588,7 +588,7 @@ export async function runReplyJob(input: ReplyJobInput, deps: EngineDeps): Promi
     const notify = dryRun ? deps.ports.alerts.notifyReviewer : deps.ports.alerts.notifyOwner;
     await notify(input.accountConnectionId, {
       subject: `${dryRun ? "[PRUEBA] " : ""}Setter: ${who} necesita atención`,
-      text: `${dryRun ? "[PRUEBA] " : ""}Setter: ${who} necesita que le atiendas tú. Motivo: ha mandado un audio o una foto.`,
+      text: `${dryRun ? "[PRUEBA] " : ""}Setter: ${who} necesita que le atiendas tú. Motivo: ${verdict.reason === "audio" ? "te ha mandado un audio y no lo puedo escuchar" : "ha mandado un audio o una foto"}.`,
       links: [{ label: "Abrir el DM", url: deps.links.dm(username) }],
     });
     return { outcome: "handoff", reason: verdict.reason };

@@ -63,6 +63,11 @@ export function isAutomatedTemplate(message: ThreadMessage): boolean {
  * Whether a message carries words: at least one letter or digit once emojis
  * are gone. Emojis, punctuation and spaces alone ("👍", "❤️🔥", "!!") do not.
  */
+/** An incoming voice note (Zernio's attachment type "audio"). */
+export function isVoiceNote(m: ThreadMessage): boolean {
+  return m.direction === "incoming" && (m.attachmentTypes ?? []).some((t) => t === "audio" || t === "voice");
+}
+
 export function hasRealText(text: string): boolean {
   // Keycap emojis ("1️⃣") are built on a digit; drop them before looking for one.
   return /[\p{L}\p{N}]/u.test(text.replace(/[0-9#*]️?⃣/gu, ""));
@@ -182,8 +187,14 @@ export function decide({
   // photo, sticker): the model cannot read them, so the owner answers.
   const lastOutgoingIndex = thread.map((m) => m.direction).lastIndexOf("outgoing");
   const pending = thread.slice(lastOutgoingIndex + 1);
-  // A stranger's emoji, sticker, photo or audio: nothing to answer, and nobody
-  // to hand it to yet. Left as it is.
+  // A voice note with nothing typed: the owner listens and answers, also when it
+  // is the first thing a stranger sends (Delfín, 16/12/2026: "cuando la gente
+  // envía audios, avisa a Nahum por mail").
+  if (!pending.some((m) => hasRealText(m.text)) && pending.some(isVoiceNote)) {
+    return { action: "handoff", reason: "audio" };
+  }
+  // A stranger's emoji, sticker or photo: nothing to answer, and nobody to hand
+  // it to yet. Left as it is.
   if (origin === "contact" && !pending.some((m) => hasRealText(m.text))) {
     return { action: "ignore", reason: "no_text" };
   }
