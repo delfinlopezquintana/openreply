@@ -65,6 +65,17 @@ export function pendingInbound(thread: ThreadMessage[]): ThreadMessage[] {
   return thread.slice(lastOutgoing + 1).filter((m) => m.direction === "incoming");
 }
 
+/** Times the person has written back: runs of incoming messages (a burst of bubbles counts once). */
+export function leadReplies(thread: ThreadMessage[]): number {
+  let runs = 0;
+  let prev: ThreadMessage["direction"] | null = null;
+  for (const m of thread) {
+    if (m.direction === "incoming" && prev !== "incoming") runs++;
+    prev = m.direction;
+  }
+  return runs;
+}
+
 export function pendingInboundText(thread: ThreadMessage[]): string {
   return pendingInbound(thread)
     .map((m) => m.text)

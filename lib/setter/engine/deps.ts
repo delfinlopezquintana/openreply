@@ -228,6 +228,7 @@ export interface EngineDeps {
     harness: EffectiveHarness;
     leadAskedForCall: boolean;
     takeover?: boolean;
+    leadReplies?: number;
   }): { decision: OrchestratorDecision; score: number | null; overrides: PolicyOverrideLike[] };
   reduceState(
     prev: ConversationState,

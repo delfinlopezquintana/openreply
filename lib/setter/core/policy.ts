@@ -13,10 +13,15 @@
  *  7. clamps the brief (bubble cap, link placeholders).
  *
  * Booking gate (all must hold): the conversation has moved beyond
- * CONEXION_INICIAL and DESCUBRIMIENTO; enough pains and desires are known;
- * score > threshold; commitment is "yes". Exception: the lead asked for the
- * call themselves, the harness says "allow_after_one_pain" and one pain is
+ * CONEXION_INICIAL and DESCUBRIMIENTO; the person has written back at least
+ * `scoring.minLeadRepliesBeforeBooking` times; enough pains and desires are
+ * known; score > threshold; commitment is "yes". Exception: the lead asked for
+ * the call themselves, the harness says "allow_after_one_pain" and one pain is
  * known: then none of those gates applies, and the phase may jump to AGENDAR.
+ *
+ * While the gate is closed, every brief also carries a "do not mention the
+ * agenda or the call yet" line (17/12/2026: Nahum's setter announced that he was
+ * opening his agenda in the first bubbles of a plain REPLY).
  */
 
 import { MAIN_LINE, clampTransition, isPhaseActive, mainLineIndex } from "./phases";
@@ -24,6 +29,7 @@ import { computeScore, meetsBookingThreshold } from "./scoring";
 import { activeFacts, mergeCommitment, mergedBreakdown, mergedOfferFit, mergeFacts, resolveName } from "./state";
 import type { ConversationState, NextAction, OrchestratorDecision, PhaseId, WriterBrief } from "./types";
 import type { EffectiveHarness } from "../harness/schema";
+import { NO_AGENDA_YET } from "./validators/early-agenda";
 
 export interface PolicyOverride {
   code: string;
@@ -41,6 +47,11 @@ export interface PolicyInput {
    * real exchange in the thread). The orchestrator's phase is then the starting point, not a jump.
    */
   takeover?: boolean;
+  /**
+   * How many times the person has written back in this conversation (runs of incoming
+   * messages, the pending one included). Undefined skips the minimum-replies gate.
+   */
+  leadReplies?: number;
 }
 
 export interface PolicyResult {
@@ -57,6 +68,7 @@ const ALWAYS_ALLOWED: readonly NextAction[] = ["HANDOFF", "NO_REPLY", "CLOSE"];
 
 export const NOT_YET_BOOKING = "No ofrezcas todavía la llamada";
 const NO_LINKS_YET = "No envíes enlaces ni propongas horas todavía: pregunta qué días y horas le vienen bien";
+export { NO_AGENDA_YET };
 
 function isBookingAction(a: NextAction): boolean {
   return BOOKING_ACTIONS.includes(a);
@@ -88,16 +100,20 @@ interface GateReport {
 
 function evaluateBookingGate(args: {
   visited: PhaseId[];
+  leadReplies: number | undefined;
   pains: number;
   desires: number;
   score: number | null;
   commitment: ConversationState["commitment"];
   harness: EffectiveHarness;
 }): GateReport {
-  const { visited, pains, desires, score, commitment, harness } = args;
+  const { visited, leadReplies, pains, desires, score, commitment, harness } = args;
   const failures: string[] = [];
   if (!passed("CONEXION_INICIAL", visited, harness)) failures.push("aún no ha pasado de CONEXION_INICIAL");
   if (!passed("DESCUBRIMIENTO", visited, harness)) failures.push("aún no ha pasado de DESCUBRIMIENTO");
+  const minReplies = harness.scoring.minLeadRepliesBeforeBooking;
+  if (leadReplies !== undefined && leadReplies < minReplies)
+    failures.push(`la persona solo ha contestado ${leadReplies} ${leadReplies === 1 ? "vez" : "veces"} (hacen falta ${minReplies})`);
   if (pains < harness.scoring.minPainsBeforeBooking)
     failures.push(`dolores conocidos ${pains} < ${harness.scoring.minPainsBeforeBooking}`);
   if (desires < harness.scoring.minDesiresBeforeBooking)
@@ -190,7 +206,7 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
   // On a takeover, the main-line phases before the starting one were done by hand.
   const handDone: PhaseId[] = bootstrap ? MAIN_LINE.filter((p) => mainLineIndex(p) < mainLineIndex(phase)) : [];
   const visited: PhaseId[] = [...state.phaseHistory.map((e) => e.phase), state.phase, ...handDone, phase];
-  const gate = evaluateBookingGate({ visited, pains, desires, score, commitment, harness });
+  const gate = evaluateBookingGate({ visited, leadReplies: input.leadReplies, pains, desires, score, commitment, harness });
   const bookingAllowed = inboundException || gate.ok;
   const gateDetail = gate.failures.join("; ");
 
@@ -252,6 +268,12 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
   // REPLY may also leave one: answer now and remind her later if she does not write back.
   if (decision.nextAction !== "SCHEDULE_FOLLOWUP" && decision.nextAction !== "SEND_BOOKING_LINK" && decision.nextAction !== "REPLY" && decision.followUp !== null) {
     decision.followUp = null;
+  }
+
+  // While the call cannot be offered (and was never on the table), no brief may announce it (or the agenda) either.
+  if (!bookingAllowed && !visited.includes("AGENDAR")) {
+    if (decision.brief) addMustAvoid(decision.brief, NO_AGENDA_YET);
+    if (decision.followUp) addMustAvoid(decision.followUp.brief, NO_AGENDA_YET);
   }
 
   // 6 + 7. Briefs

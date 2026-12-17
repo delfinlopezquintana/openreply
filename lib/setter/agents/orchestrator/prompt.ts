@@ -139,7 +139,7 @@ function renderScoring(h: EffectiveHarness): string {
     "",
     criteria.join("\n"),
     "",
-    `Agendar solo si la puntuación supera ${s.bookingThreshold} (estrictamente mayor), con al menos ${s.minPainsBeforeBooking} dolor(es) y ${s.minDesiresBeforeBooking} deseo(s) identificados. ${inbound}`,
+    `Agendar solo si la puntuación supera ${s.bookingThreshold} (estrictamente mayor), con al menos ${s.minPainsBeforeBooking} dolor(es) y ${s.minDesiresBeforeBooking} deseo(s) identificados y después de que la persona haya contestado al menos ${s.minLeadRepliesBeforeBooking} veces. Hasta entonces, ni la llamada ni la agenda se mencionan. ${inbound}`,
   ].join("\n");
 }
 
