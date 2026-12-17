@@ -54,6 +54,18 @@ describe("decide: threads the account typed in long ago", () => {
     expect(decide({ ...gate, reopenOwnerThreadsAfterDays: 14, state: null, thread: answered })).toEqual({ action: "ignore", reason: "already_answered" });
   });
 
+  it("screens a story reply with words in a recent chat with the owner (bankis_m, «Guia» 13 days after Eva's reply)", () => {
+    const thread = [...oldOwnerThread(13).slice(0, 2), msg("incoming", "Guia", 5, { storyReply: true })];
+    expect(decide({ ...gate, reopenOwnerThreadsAfterDays: 14, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact", screen: true });
+    // Only with the setting on, and only her messages after the account's last one count.
+    expect(decide({ ...gate, reopenOwnerThreadsAfterDays: null, state: null, thread })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+    const before = [msg("incoming", "Guia", 3 * DAY, { storyReply: true }), msg("outgoing", "gracias guapa", 2 * DAY), msg("incoming", "jaja sí", 5)];
+    expect(decide({ ...gate, reopenOwnerThreadsAfterDays: 14, state: null, thread: before })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+    // An emoji reaction to a story is still nothing to answer.
+    const emoji = [...oldOwnerThread(13).slice(0, 2), msg("incoming", "😍", 5, { storyReply: true })];
+    expect(decide({ ...gate, reopenOwnerThreadsAfterDays: 14, state: null, thread: emoji })).toEqual({ action: "ignore", reason: "owner_typed_before" });
+  });
+
   it("does not change a thread with no hand-typed messages", () => {
     const thread = [msg("incoming", "hola! quería información del programa", 5)];
     expect(decide({ ...gate, reopenOwnerThreadsAfterDays: 14, state: null, thread })).toStrictEqual({ action: "reply", start: true, origin: "contact" });
@@ -70,6 +82,12 @@ describe("screener prompt", () => {
     expect(before).toContain("(automático)");
     expect(after).toContain("¿y cuánto cuesta?");
     expect(after).not.toContain("gracias guapa");
+  });
+
+  it("tells the screener which messages answer a story", () => {
+    const harness = makeTestHarness();
+    const thread = [...oldOwnerThread(13).slice(0, 2), msg("incoming", "Guia", 5, { storyReply: true })];
+    expect(buildScreenerUserTurn(thread, harness)).toContain("Persona, respondiendo a una historia");
   });
 
   it("asks the writer's model and returns the verdict with its usage", async () => {

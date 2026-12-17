@@ -1,9 +1,9 @@
 /**
  * Setter v2 — interest screener: one short structured call for a thread the
- * account typed in long ago (decide(): reopenOwnerThreadsAfterDays). The person
- * writes again; the setter takes it only when her new messages show interest in
- * what the account offers. A friend, a thank-you or a reply to a story stays
- * with the owner.
+ * account typed in long ago (decide(): reopenOwnerThreadsAfterDays), or one where
+ * she answers a story with words. The setter takes it only when her new messages
+ * show interest in what the account offers. A friend, a thank-you or a story
+ * reaction stays with the owner; the word a story asked for («GUIA») does not.
  */
 
 import { z } from "zod";
@@ -46,10 +46,11 @@ export function buildScreenerSystem(harness: EffectiveHarness): string {
     `Lo que ofrece ${owner}:`,
     offersText(harness),
     "",
-    `Esta conversación ya existía: ${owner} habló a mano con esta persona hace tiempo y ahora vuelve a escribir. Decide si el setter debe cogerla.`,
+    `Esta conversación ya existía: ${owner} habló a mano con esta persona antes y ahora vuelve a escribir. Decide si el setter debe cogerla.`,
     "",
     "interested = true cuando los mensajes nuevos de la persona (los que van después de la última respuesta de la cuenta) muestran interés por lo que ofrece la cuenta o por el problema que resuelve: pregunta por el programa, la guía, un curso, el precio o cómo empezar; cuenta lo que quiere conseguir (bajar de peso, tener energía, entrenar, quitarse un dolor o una molestia, comer mejor) o pide ayuda con eso.",
     `interested = false cuando es personal o no tiene que ver: una amiga, familia o alguien que conoce a ${owner} en persona, un saludo o una felicitación sin más, un emoji, una reacción a una historia sin pregunta, una colaboración, publicidad, spam o algo de trabajo.`,
+    `Una palabra o dos en respuesta a una historia («GUIA», «INFO», «QUIERO», «la quiero») es casi siempre la palabra que ${owner} pidió en esa historia para mandar algo: eso es interés (true).`,
     "Si dudas, false: esa conversación la sigue atendiendo la persona.",
   ].join("\n");
 }
@@ -66,7 +67,7 @@ export function buildScreenerUserTurn(thread: ThreadMessage[], harness: Effectiv
   const render = (m: ThreadMessage) => {
     const date = m.createdAt.toISOString().slice(0, 10);
     const text = (m.text ?? "").trim().slice(0, MAX_CHARS) || (m.hasAttachments ? "[foto, audio o vídeo]" : "[sin texto]");
-    return `${label(m, owner)} (${date}): ${text}`;
+    return `${label(m, owner)}${m.direction === "incoming" && m.storyReply ? ", respondiendo a una historia" : ""} (${date}): ${text}`;
   };
   const before = recent.slice(0, firstNew).map(render);
   const fresh = recent.slice(firstNew).map(render);

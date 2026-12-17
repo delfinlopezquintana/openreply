@@ -118,7 +118,8 @@ function openedByTemplate(thread: ThreadMessage[], phrase: string, includeAutoma
  *   nobody typed in it from the account (a campaign's automated sends are
  *   fine) and her newest messages carry words. Emoji-only or media-only: leave
  *   it alone (`no_text`); someone typed by hand: `owner_typed_before`, unless
- *   that was over `reopenOwnerThreadsAfterDays` ago: then reply flagged `screen`.
+ *   that was over `reopenOwnerThreadsAfterDays` ago, or (with that setting on)
+ *   her new messages include a story reply with words: then reply flagged `screen`.
  * - Taken on: stop for good if the owner typed something after the setter took
  *   the conversation (the owner is talking now).
  * - Never answer when the newest message is already outgoing.
@@ -165,9 +166,15 @@ export function decide({
       if (typedAt.length) {
         // Long silent from the account: she writes again, maybe as a lead. Screened by the caller.
         const quietMs = now.getTime() - Math.max(...typedAt);
-        if (!reopenOwnerThreadsAfterDays || reopenOwnerThreadsAfterDays <= 0 || quietMs < reopenOwnerThreadsAfterDays * 86_400_000) {
-          return { action: "ignore", reason: "owner_typed_before" };
-        }
+        const reopens = Boolean(reopenOwnerThreadsAfterDays && reopenOwnerThreadsAfterDays > 0);
+        const longQuiet = reopens && quietMs >= reopenOwnerThreadsAfterDays! * 86_400_000;
+        // She answers one of the account's stories with words («GUIA» to a call to
+        // action): screened like a long-quiet thread, however recent the owner's
+        // chat. The screener keeps a friend's comment with the owner (Delfín,
+        // 17/12/2026: bankis_m got nothing for «Guia», 13 days after Eva's last reply).
+        const outIndex = thread.map((m) => m.direction).lastIndexOf("outgoing");
+        const storyReplyWithText = reopens && thread.slice(outIndex + 1).some((m) => m.storyReply && hasRealText(m.text));
+        if (!longQuiet && !storyReplyWithText) return { action: "ignore", reason: "owner_typed_before" };
         screen = true;
       }
       origin = "contact";
