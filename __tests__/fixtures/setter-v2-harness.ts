@@ -55,7 +55,7 @@ export const TEST_HARNESS: EffectiveHarness = {
       { id: "openness", label: "Apertura", description: "Abierta a que la guíen e invertir", weight: 1 },
       { id: "engagement", label: "Implicación", description: "Contesta con detalle", weight: 1 },
     ],
-    bookingThreshold: 5, minPainsBeforeBooking: 1, minDesiresBeforeBooking: 1,
+    bookingThreshold: 5, minPainsBeforeBooking: 1, minDesiresBeforeBooking: 1, minLeadRepliesBeforeBooking: 5,
     inboundBookingRequest: "allow_after_one_pain",
   },
   offers: [

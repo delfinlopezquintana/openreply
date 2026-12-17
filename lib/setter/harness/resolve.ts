@@ -58,6 +58,9 @@ function invariantProblems(h: EffectiveHarness): string[] {
     problems.push("scoring.criteria: la suma de pesos debe ser mayor que 0");
   }
   if (h.scoring.bookingThreshold < 0 || h.scoring.bookingThreshold > 10) problems.push("scoring.bookingThreshold debe estar entre 0 y 10");
+  if (!Number.isInteger(h.scoring.minLeadRepliesBeforeBooking) || h.scoring.minLeadRepliesBeforeBooking < 0) {
+    problems.push("scoring.minLeadRepliesBeforeBooking debe ser un número entero mayor o igual que 0");
+  }
   const offerIds = h.offers.map((o) => o.id);
   if (new Set(offerIds).size !== offerIds.length) problems.push("offers: hay ids repetidos");
   for (const pattern of h.writer.bannedPatterns) {

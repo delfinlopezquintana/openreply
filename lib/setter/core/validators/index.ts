@@ -11,6 +11,7 @@
 
 import { validationResult, type ValidationResult, type Violation } from "../types";
 import { validateEmojis, stripDisallowedEmojis } from "./emojis";
+import { stripEarlyAgenda, validateEarlyAgenda } from "./early-agenda";
 import { validateFormat } from "./format";
 import { validateGreeting } from "./greeting";
 import { bubbleCap, validateLength } from "./length";
@@ -37,6 +38,7 @@ const VALIDATORS: Validator[] = [
   validateLinkQuestion,
   validateFormat,
   validateThirdPerson,
+  validateEarlyAgenda,
 ];
 
 export function validateBubbles(bubbles: string[], ctx: ValidatorCtx): ValidationResult {
@@ -88,5 +90,5 @@ export function sanitizeBubbles(bubbles: string[], ctx: ValidatorCtx): string[] 
   const cleaned = bubbles
     .map((b) => collapseWhitespace(removeMarkdown(stripDisallowedEmojis(b, ctx.harness))))
     .filter((b) => b.length > 0);
-  return trimExtraQuestions(cleaned, ctx.harness.writer.maxQuestions).slice(0, bubbleCap(ctx));
+  return trimExtraQuestions(stripEarlyAgenda(cleaned, ctx.brief.mustAvoid), ctx.harness.writer.maxQuestions).slice(0, bubbleCap(ctx));
 }

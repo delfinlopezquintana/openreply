@@ -173,6 +173,8 @@ export const HarnessScoringSchema = z.object({
   bookingThreshold: z.number(),
   minPainsBeforeBooking: z.number(),
   minDesiresBeforeBooking: z.number(),
+  /** Times the person must have written back before the call can be offered (her own request aside). */
+  minLeadRepliesBeforeBooking: z.number(),
   /** What to do when the person asks for a call themselves. */
   inboundBookingRequest: z.enum(["allow", "allow_after_one_pain", "gate"]),
 });
@@ -425,6 +427,7 @@ export const HarnessLayerSchema = z
         bookingThreshold: z.number(),
         minPainsBeforeBooking: z.number(),
         minDesiresBeforeBooking: z.number(),
+        minLeadRepliesBeforeBooking: z.number(),
         inboundBookingRequest: z.enum(["allow", "allow_after_one_pain", "gate"]),
       })
       .partial()

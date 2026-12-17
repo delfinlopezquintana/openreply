@@ -37,6 +37,7 @@ import {
   keepLockAlive,
   lastIncomingMessage,
   leadAskedForCall,
+  leadReplies,
   isTakeover,
   legacyPatchFor,
   needsWriting,
@@ -226,6 +227,7 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
     harness,
     leadAskedForCall: leadAskedForCall(inboundText),
     takeover: isTakeover(state, thread),
+    leadReplies: leadReplies(thread),
   });
   const confirmed = confirmWaitlistContact(policy.decision, state, inboundText, deps.extractContact);
   if (confirmed.changed) policy.overrides.push({ code: "contact_confirmed_reply", detail: "Acaba de dar sus datos para la lista de espera: se le contesta confirmándolo (REPLY)." });

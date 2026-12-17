@@ -7,7 +7,7 @@ schemaVersion: 1
 meta:
   name: global
   description: Arnés base del setter v2 (embudo de DMs de Instagram en 10 fases, scoring, reglas y seguridad).
-  updatedAt: "2026-12-08"
+  updatedAt: "2026-12-17"
 
 client:
   contactLabel: Persona
@@ -190,6 +190,11 @@ scoring:
   bookingThreshold: 5
   minPainsBeforeBooking: 1
   minDesiresBeforeBooking: 1
+  # 17/12/2026 (Delfín): el setter de Nahum anunciaba que abría agenda en las primeras burbujas.
+  # La llamada no se ofrece (ni se menciona la agenda) hasta que la persona haya contestado al
+  # menos estas veces (una ráfaga de mensajes seguidos cuenta como una). Si la pide ella, manda
+  # inboundBookingRequest.
+  minLeadRepliesBeforeBooking: 5
   inboundBookingRequest: allow_after_one_pain
 
 offers: []

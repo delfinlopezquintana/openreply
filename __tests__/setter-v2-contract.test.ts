@@ -226,7 +226,7 @@ describe("harness schemas", () => {
       },
       cache: { ttl: "1h" },
       phases: [{ id: "CONEXION_INICIAL", label: "Conexión", goal: "Romper el hielo", exitCriteria: ["Ha contestado"], allowedActions: ["REPLY", "NO_REPLY"], enabled: true }],
-      scoring: { criteria: [{ id: "dolor", label: "Dolor", description: "Cuánto le duele", weight: 2 }], bookingThreshold: 6, minPainsBeforeBooking: 1, minDesiresBeforeBooking: 1, inboundBookingRequest: "allow_after_one_pain" },
+      scoring: { criteria: [{ id: "dolor", label: "Dolor", description: "Cuánto le duele", weight: 2 }], bookingThreshold: 6, minPainsBeforeBooking: 1, minDesiresBeforeBooking: 1, minLeadRepliesBeforeBooking: 5, inboundBookingRequest: "allow_after_one_pain" },
       offers: [],
       links: {},
       resources: {},
