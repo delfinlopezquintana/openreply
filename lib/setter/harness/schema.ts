@@ -116,6 +116,11 @@ export const HarnessRuntimeSchema = z.object({
    * Lets the setter answer replies to a keyword campaign's link DM without changing the campaign. Default false.
    */
   templateIncludesAutomated: z.boolean().optional(),
+  /**
+   * What a crisis hand-off sends. "helplines" (default): the harness's help-line message.
+   * "silent": nothing; the owner is alerted and answers in person (Diego García, 17/12/2026).
+   */
+  crisisReply: z.enum(["helplines", "silent"]).optional(),
   debounceMs: z.number(),
   typing: HarnessTypingSchema,
   businessHours: HarnessBusinessHoursSchema.nullable(),

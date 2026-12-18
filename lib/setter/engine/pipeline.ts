@@ -242,7 +242,7 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
   // Silent hand-offs: nothing is written; only a crisis rule's help lines may go out (handoff-silence.ts).
   if (decision.nextAction === "HANDOFF") {
     const fixedHandoff = fixedHandoffMessage(decision, harness);
-    const bubbles = fixedHandoff ? deps.finalizeBubbles(handoffBubbles([fixedHandoff]), harness) : [];
+    const bubbles = fixedHandoff && harness.runtime.crisisReply !== "silent" ? deps.finalizeBubbles(handoffBubbles([fixedHandoff]), harness) : [];
     return { ...base, decision: { ...decision, brief: null }, bubbles, validation: OK, repaired: false, brief: null };
   }
 
@@ -296,7 +296,8 @@ function safetyTurn(env: TurnEnv, safety: { kind: "crisis" | "minor"; matched: s
     phaseReason: `Red de seguridad (${safety.kind}): «${safety.matched}»`,
   });
   // Minor: silent. Crisis: the help lines only, without promises (handoff-silence.ts).
-  const text = safety.kind === "crisis" ? deps.safetyText(safety.kind, harness) : null;
+  // A client may ask for silence (runtime.crisisReply "silent"): the owner is alerted and answers in person.
+  const text = safety.kind === "crisis" && harness.runtime.crisisReply !== "silent" ? deps.safetyText(safety.kind, harness) : null;
   const bubbles = text ? deps.finalizeBubbles(handoffBubbles([text]), harness, { resourceUrl: null }) : [];
   const score = deps.computeScore(breakdownEntries(state), harness) ?? state.score;
   return { decision, score, overrides: [], bubbles, validation: OK, repaired: false, brief: null, safety: safety.kind };

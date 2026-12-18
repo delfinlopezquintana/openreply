@@ -7,6 +7,7 @@
  */
 
 import { questionSentences } from "../core/validators/questions";
+import { REPAIR_SOFT_CODES } from "../core/validators/echo";
 import type { LockHandle } from "../ports/lock";
 import type { SpecialistCtx, WriterInput } from "../agents/types";
 import type {
@@ -161,6 +162,8 @@ export function buildValidatorCtx(args: {
     now: args.now,
     ownerName: args.harness.client.ownerName,
     previousQuestions: previousQuestions(args.thread),
+    previousOutgoing: args.thread.filter((m) => m.direction === "outgoing" && m.text).map((m) => m.text ?? ""),
+    lastInbound: pendingInboundText(args.thread),
   };
 }
 
@@ -452,9 +455,10 @@ export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<Writ
   let output = first.output;
   let validation = deps.validateBubbles(output.bubbles, vctx);
   let repaired = false;
-  if (!validation.ok) {
-    const hard = validation.violations.filter((v) => v.severity === "hard");
-    const fixed = await deps.withRetry(() => deps.repairWriterOutput(input, output, hard, ctx), retry);
+  // Hard violations, and the soft echo/repetition ones (they never block, but deserve the rewrite).
+  const toRepair = validation.violations.filter((v) => v.severity === "hard" || REPAIR_SOFT_CODES.has(v.code));
+  if (toRepair.length) {
+    const fixed = await deps.withRetry(() => deps.repairWriterOutput(input, output, toRepair, ctx), retry);
     recordUsage(args.usage, fixed.usage, deps, harness);
     output = fixed.output;
     repaired = true;

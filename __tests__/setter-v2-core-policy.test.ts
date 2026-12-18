@@ -417,3 +417,18 @@ describe("applyPolicy: brief clamps", () => {
     expect(r.decision.brief).toBeNull();
   });
 });
+
+describe("applyPolicy: a yes one phase too early (Delfín, 17/12/2026)", () => {
+  it("never lets the brief announce a link that does not go out, and asks if she wants it", () => {
+    const brief = makeBrief({ intent: "send_link", links: ["ENLACE_AGENDA"], question: null, keyPoints: ["Aquí tienes el formulario, me avisas cuando lo tengas", "Me alegra que quieras dar el paso"] });
+    const decision = bookingDecision({ phase: "AGENDAR", nextAction: "SEND_BOOKING_LINK", brief });
+    const r = run(decision, readyState({ phase: "CUALIFICACION" }));
+    expect(r.decision.nextAction).toBe("REPLY");
+    expect(codes(r)).toContain("action_not_allowed");
+    expect(r.decision.brief?.links).toEqual([]);
+    expect(r.decision.brief?.keyPoints).toEqual(["Me alegra que quieras dar el paso"]);
+    expect(r.decision.brief?.question).toMatch(/enlace/);
+    expect(r.decision.brief?.mustAvoid.join(" ")).toMatch(/no va ningún enlace/);
+    expect(r.decision.brief?.mustAvoid.join(" ")).not.toMatch(/No ofrezcas todavía la llamada/);
+  });
+});

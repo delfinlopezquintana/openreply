@@ -19,6 +19,10 @@ export interface ValidatorCtx {
   candidateName?: string | null;
   /** Questions the account already asked in this conversation (most recent last). */
   previousQuestions?: string[];
+  /** Texts of the account's earlier messages in this conversation (oldest first). */
+  previousOutgoing?: string[];
+  /** What the person wrote since the account's last message (the text being answered). */
+  lastInbound?: string;
 }
 
 export type Validator = (bubbles: string[], ctx: ValidatorCtx) => Violation[];

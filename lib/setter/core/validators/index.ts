@@ -20,14 +20,19 @@ import { validateName } from "./name";
 import { validatePhrases } from "./phrases";
 import { countQuestions, validateQuestions } from "./questions";
 import { validateRepeatedQuestion } from "./repeat";
+import { validateEcho, validateRepeatedIdea, validateRepeatedStatement } from "./echo";
 import { validateThirdPerson } from "./third-person";
 import { hard, type Validator, type ValidatorCtx } from "./types";
 
 export type { ValidatorCtx } from "./types";
+export { REPAIR_SOFT_CODES } from "./echo";
 
 const VALIDATORS: Validator[] = [
   validateQuestions,
   validateRepeatedQuestion,
+  validateEcho,
+  validateRepeatedStatement,
+  validateRepeatedIdea,
   validateLength,
   validateEmojis,
   validatePhrases,

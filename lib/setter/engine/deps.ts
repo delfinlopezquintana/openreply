@@ -49,6 +49,9 @@ export interface ValidatorCtxLike {
   ownerName: string;
   /** Questions the account already asked in this conversation. */
   previousQuestions?: string[];
+  /** The account's earlier messages and the person's pending text (echo checks). */
+  previousOutgoing?: string[];
+  lastInbound?: string;
 }
 
 export interface PolicyOverrideLike {

@@ -56,6 +56,11 @@ const NEEDS_OFFER: readonly NextAction[] = ["SEND_BOOKING_LINK", "PROPOSE_SLOTS"
 const ALWAYS_ALLOWED: readonly NextAction[] = ["HANDOFF", "NO_REPLY", "CLOSE"];
 
 export const NOT_YET_BOOKING = "No ofrezcas todavía la llamada";
+/** Key points that talk about handing over the link: dropped when the link cannot go out. */
+const LINK_TALK = /enlace|formulario|link|\bacceso\b|te lo (?:paso|dejo|mando)|aqu[ií] (?:lo )?tienes|me avisas cuando/i;
+export const ASK_BEFORE_LINK = "saber si quiere que le pases ya el enlace para la llamada";
+/** Downgraded SEND_BOOKING_LINK: the writer must not announce a link that is not there. */
+export const NO_LINK_THIS_TURN = "En este mensaje no va ningún enlace: no digas que le mandas, le dejas o le pasas el enlace, el formulario o el acceso";
 const NO_LINKS_YET = "No envíes enlaces ni propongas horas todavía: pregunta qué días y horas le vienen bien";
 
 function isBookingAction(a: NextAction): boolean {
@@ -208,7 +213,15 @@ export function applyPolicy(input: PolicyInput): PolicyResult {
     overrides.push({ code, detail });
     decision.nextAction = "REPLY";
     if (decision.brief) {
-      if (isBookingAction(from)) stripBookingFromBrief(decision.brief, harness, NOT_YET_BOOKING);
+      // She already said yes and only the phase lags one step (the gate passed): the call is not
+      // "not yet". Nothing may announce a link that is not there; ask if she wants it (next turn it goes).
+      const phaseLagOnly = from === "SEND_BOOKING_LINK" && code === "action_not_allowed";
+      if (isBookingAction(from)) stripBookingFromBrief(decision.brief, harness, phaseLagOnly ? NO_LINK_THIS_TURN : NOT_YET_BOOKING);
+      if (from === "SEND_BOOKING_LINK") {
+        addMustAvoid(decision.brief, NO_LINK_THIS_TURN);
+        decision.brief.keyPoints = decision.brief.keyPoints.filter((k) => !LINK_TALK.test(k));
+        if (phaseLagOnly && !decision.brief.question) decision.brief.question = ASK_BEFORE_LINK;
+      }
       decision.brief.intent = "reply";
     }
     if (from === "REQUEST_SLOT") decision.booking = null;
