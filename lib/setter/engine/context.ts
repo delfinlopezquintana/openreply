@@ -132,7 +132,13 @@ export const WRITING_ACTIONS: ReadonlySet<string> = new Set(["REPLY", "OFFER_BOO
 export function fixedHandoffMessage(decision: OrchestratorDecision, harness: EffectiveHarness): string | null | undefined {
   if (decision.nextAction !== "HANDOFF" || !decision.handoffRuleId) return undefined;
   const rule = harness.rules.handoff.find((r) => r.id === decision.handoffRuleId);
-  return rule ? rule.message : undefined;
+  if (!rule) return undefined;
+  // The crisis rule's text has Spain's lines (112 / 024): any other locale gets its own help lines.
+  if (rule.id === "crisis" && harness.client.locale !== "es-ES") {
+    const local = harness.safety.crisisLines[harness.client.locale];
+    if (local) return local;
+  }
+  return rule.message;
 }
 
 /** Whether the action ends in a written message: the writing actions, or any other that came with a brief. */

@@ -10,10 +10,10 @@
  * Used by both engines: the legacy worker (accion "pasar_a_humano") and v2 (every HANDOFF).
  */
 
-const HELPLINE = /\b(112|024|911)\b|n[uú]mero de emergencias|l[ií]nea de ayuda/i;
+const HELPLINE = /\b(112|024|911|988)\b|n[uú]mero de emergencias|l[ií]nea de ayuda|emergency number|crisis line/i;
 
 /** Sentences that promise a follow-up from a person: never sent. */
-const PROMISE = /[^.!?\n]*\b(te escribo|ahora te escribo|te escribir[eé]|te contesto|te respondo|te cuento yo)\b[^.!?\n]*[.!?]*/gi;
+const PROMISE = /[^.!?\n]*\b(te escribo|ahora te escribo|te escribir[eé]|te contesto|te respondo|te cuento yo|i'll (?:write|message|text|get back to) you|i will (?:write|message|text|get back to) you)\b[^.!?\n]*[.!?]*/gi;
 
 function clean(text: string): string {
   return text.replace(PROMISE, "").replace(/\s{2,}/g, " ").trim();

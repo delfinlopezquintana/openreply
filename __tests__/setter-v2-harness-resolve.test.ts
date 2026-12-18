@@ -36,7 +36,7 @@ describe("global layer", () => {
     expect(crisisEs).toContain("112");
     expect(crisisEs).toContain("024");
     expect(crisisEs).toContain("número de emergencias de tu país");
-    expect(Object.keys(g.safety?.crisisLines ?? {}).sort()).toEqual(["es-419", "es-ES"]);
+    expect(Object.keys(g.safety?.crisisLines ?? {}).sort()).toEqual(["en-US", "es-419", "es-ES"]);
     expect(g.crm?.enabled).toBe(false);
   });
 

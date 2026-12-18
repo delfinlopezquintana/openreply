@@ -18,7 +18,7 @@ import type { Violation } from "../types";
 import { plain, soft, type ValidatorCtx } from "./types";
 
 /** Soft violations that still deserve the one repair call. */
-export const REPAIR_SOFT_CODES = new Set(["echo", "repeated_statement", "repeated_idea"]);
+export const REPAIR_SOFT_CODES = new Set(["echo", "repeated_statement", "repeated_idea", "repeated_opener", "repeated_tic"]);
 
 const STOP = new Set([
   "para", "algo", "como", "esto", "esta", "este", "estas", "estos", "pero", "cuando", "desde", "ahora", "mismo", "misma",
@@ -28,6 +28,12 @@ const STOP = new Set([
   "nada", "siempre", "nunca", "otra", "otro", "otras", "otros", "aqui", "alli", "luego", "despues", "antes", "pues",
   "claro", "sabes", "creo", "cada", "tanto", "tanta", "menos", "algun", "alguna", "alguien", "ella", "ellos", "nosotros",
   "vosotros", "usted", "ustedes", "mismo", "seria", "sido", "sera", "fue", "habia", "hemos", "eso", "esos", "esas",
+  // English (accounts that write in English)
+  "that", "this", "with", "have", "what", "your", "about", "they", "them", "then", "than", "there", "their", "just",
+  "really", "would", "could", "should", "been", "from", "when", "where", "which", "while", "into", "like", "some",
+  "more", "also", "only", "very", "much", "want", "know", "think", "feel", "make", "does", "doing", "done", "being",
+  "here", "still", "even", "because", "thing", "things", "something", "anything", "everything", "right", "yeah",
+  "okay", "sure", "thanks", "thank", "youre", "dont", "cant", "its", "thats", "what's", "you're", "don't",
 ]);
 
 const URL = /https?:\/\/\S+|\[[A-Z0-9_]+\]/g;
@@ -122,6 +128,63 @@ export function validateRepeatedIdea(bubbles: string[], ctx: ValidatorCtx): Viol
         return;
       }
     }
+  });
+  return out;
+}
+
+/** First two words of a bubble, lowercase, no accents, no emojis or punctuation. */
+export function opener(text: string): string {
+  return plain(text.replace(URL, " "))
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" ");
+}
+
+/**
+ * Starting a message the same way as an earlier one («Love that…», «Honestly…», «Grandeee…»)
+ * is the tic people notice first (Delfín, 18/12/2026). Soft: asks for the rewrite, never blocks.
+ */
+export function validateRepeatedOpener(bubbles: string[], ctx: ValidatorCtx): Violation[] {
+  const seen = new Set(
+    (ctx.previousOutgoing ?? [])
+      .flatMap((m) => m.split(/\n+/))
+      .map(opener)
+      .filter((o) => o.split(" ").length === 2)
+  );
+  if (!seen.size) return [];
+  const out: Violation[] = [];
+  bubbles.forEach((bubble, i) => {
+    const o = opener(bubble);
+    if (o.split(" ").length === 2 && seen.has(o)) {
+      out.push(soft("repeated_opener", `La burbuja empieza igual que un mensaje anterior («${o}…»): empieza de otra forma o entra directo.`, i));
+    }
+  });
+  return out;
+}
+
+/**
+ * Filler words that sound like a tic the second time («honestly», «genuinely», «ugh»…):
+ * once per conversation. English and Spanish. Soft: asks for the rewrite, never blocks.
+ */
+const TICS = [
+  "honestly", "genuinely", "literally", "totally", "basically", "actually", "ugh", "yay", "love that", "omg",
+  "sinceramente", "literalmente", "totalmente", "la verdad", "te leo",
+];
+
+function ticsIn(text: string): string[] {
+  const t = plain(text.replace(URL, " "));
+  return TICS.filter((tic) => new RegExp(`(?<![\\p{L}])${tic.replace(/ /g, "\\s+")}(?![\\p{L}])`, "u").test(t));
+}
+
+export function validateRepeatedTic(bubbles: string[], ctx: ValidatorCtx): Violation[] {
+  const used = new Set((ctx.previousOutgoing ?? []).flatMap(ticsIn));
+  if (!used.size) return [];
+  const out: Violation[] = [];
+  bubbles.forEach((bubble, i) => {
+    const again = ticsIn(bubble).filter((tic) => used.has(tic));
+    if (again.length) out.push(soft("repeated_tic", `«${again.join("», «")}» ya lo has usado en esta conversación: suena a muletilla; quítalo o dilo de otra forma.`, i));
   });
   return out;
 }

@@ -315,12 +315,15 @@ safety:
   crisisLines:
     es-ES: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al 112 (o al número de emergencias de tu país). Y si necesitas hablar con alguien, en el 024 te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
     es-419: "Siento mucho que te sientas así, y gracias por contármelo. Si estás en peligro ahora mismo, llama al número de emergencias de tu país. Y si necesitas hablar con alguien, busca la línea de ayuda de tu país: te atienden gratis y a cualquier hora. Te escribo yo personalmente en un rato."
+    en-US: "I'm so sorry you're going through this, and thank you for telling me. If you're in danger right now, please call 911 (or your local emergency number). And if you need someone to talk to, you can call or text 988 any time, for free."
   minorText:
     es-ES: "Gracias por contármelo y por la confianza. Lo que ofrezco por aquí es solo para mayores de edad, así que no te puedo acompañar en esto, pero lo que sientes importa: háblalo con alguien de confianza, en casa o en el instituto. Cuídate mucho."
     es-419: "Gracias por contármelo y por la confianza. Lo que ofrezco por aquí es solo para mayores de edad, así que no te puedo acompañar en esto, pero lo que sientes importa: háblalo con alguien de confianza, en tu casa o en el colegio. Cuídate mucho."
+    en-US: "Thank you for telling me and for trusting me. What I offer here is only for adults, so I can't help you with this one, but what you're feeling matters: talk to someone you trust, at home or at school. Take care."
   aiDisclosure:
     es-ES: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
     es-419: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones."
+    en-US: "To reply faster I use an AI assistant, but I read every conversation."
   crisisKeywords:
     es-ES:
       - suicid
@@ -352,6 +355,22 @@ safety:
       - mejor muerta
       - mejor muerto
       - no vale la pena vivir
+    en-US:
+      - suicid
+      - kill myself
+      - killing myself
+      - end my life
+      - take my own life
+      - want to die
+      - don't want to live
+      - dont want to live
+      - don't want to be alive
+      - hurt myself
+      - self harm
+      - self-harm
+      - better off dead
+      - no reason to live
+      - not worth living
   minorKeywords:
     es-ES:
       - tengo 12
@@ -377,6 +396,23 @@ safety:
       - en la secundaria
       - en la preparatoria
       - mis papás no me dejan
+    en-US:
+      - i'm 13
+      - i'm 14
+      - i'm 15
+      - i'm 16
+      - i'm 17
+      - im 13
+      - im 14
+      - im 15
+      - im 16
+      - im 17
+      - i am 15
+      - i am 16
+      - i am 17
+      - i'm a minor
+      - in high school
+      - my parents won't let me
 
 crm:
   enabled: false

@@ -20,7 +20,7 @@ import { validateName } from "./name";
 import { validatePhrases } from "./phrases";
 import { countQuestions, validateQuestions } from "./questions";
 import { validateRepeatedQuestion } from "./repeat";
-import { validateEcho, validateRepeatedIdea, validateRepeatedStatement } from "./echo";
+import { validateEcho, validateRepeatedIdea, validateRepeatedOpener, validateRepeatedStatement, validateRepeatedTic } from "./echo";
 import { validateThirdPerson } from "./third-person";
 import { hard, type Validator, type ValidatorCtx } from "./types";
 
@@ -33,6 +33,8 @@ const VALIDATORS: Validator[] = [
   validateEcho,
   validateRepeatedStatement,
   validateRepeatedIdea,
+  validateRepeatedOpener,
+  validateRepeatedTic,
   validateLength,
   validateEmojis,
   validatePhrases,

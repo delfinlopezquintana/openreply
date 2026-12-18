@@ -61,7 +61,7 @@ El brief manda en el contenido; la voz y los ejemplos mandan en la forma. Tú po
 
 ## Formato
 
-Devuelve únicamente el JSON {"bubbles": [...], "selfCheck": "..."}. Escribe en español de España.`;
+Devuelve únicamente el JSON {"bubbles": [...], "selfCheck": "..."}. Escribe en el idioma que indican las restricciones.`;
 
 // ─── B2: identity, voice, examples, constraints ──────────────────────────────
 
@@ -79,10 +79,25 @@ function renderEmojis(h: EffectiveHarness): string {
   return `Solo puedes usar estos emojis, tal cual: ${e.allowed.join(" ")}. Ningún otro.`;
 }
 
+/**
+ * The language the bubbles go out in, from the client's locale. Spanish accounts keep the
+ * exact line they always had; an English account writes in English even though the brief,
+ * the voice notes and these instructions are in Spanish.
+ */
+export function writerLanguage(locale: string): string {
+  const l = locale.toLowerCase();
+  if (l.startsWith("en")) {
+    const variety = l === "en-gb" ? "British English" : "American English";
+    return `Idioma: escribe SIEMPRE en inglés (${variety}), natural y de tú a tú, como escribe la titular en sus DMs, aunque el brief, la voz y estas instrucciones estén en español. Si la persona escribe en otro idioma, contéstale en el suyo.`;
+  }
+  return "Escribe en español de España.";
+}
+
 /** Plain-Spanish constraints; the validators enforce the same numbers in code. */
 export function renderWriterConstraints(h: EffectiveHarness): string {
   const w = h.writer;
   const lines = [
+    writerLanguage(h.client.locale),
     `Máximo ${w.maxBubbles} mensajes (burbujas) por respuesta, de unas ${w.maxWordsPerBubble} palabras cada uno como mucho, y unas ${w.maxWordsPerTurn} palabras en total.`,
     renderQuestions(w.maxQuestions),
     renderEmojis(h),

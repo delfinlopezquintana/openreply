@@ -8,7 +8,7 @@
 import type { Violation } from "../types";
 import { hard, plain, soft, type ValidatorCtx } from "./types";
 
-const GREETING = /^[\s¡!¿?"'.…\-—]*(?:hola+|holi+|buenas(?:\s+(?:tardes|noches|dias))?|muy\s+buenas|buenos\s+dias|buen\s+dia|hey+|ey+|saludos)(?![a-z])/u;
+const GREETING = /^[\s¡!¿?"'.…\-—]*(?:hola+|holi+|buenas(?:\s+(?:tardes|noches|dias))?|muy\s+buenas|buenos\s+dias|buen\s+dia|hey+|ey+|saludos|hi+|hello+|hiya|heya|howdy|good\s+(?:morning|afternoon|evening))(?![a-z])/u;
 
 export function startsWithGreeting(text: string): boolean {
   return GREETING.test(plain(text));
