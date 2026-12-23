@@ -166,6 +166,53 @@ describe("runTurn: validators", () => {
     expect(kit.store.turns[0].record.validation.ok).toBe(false);
   });
 
+  const withCodes = (kit: ReturnType<typeof makeKit>, rules: Record<string, RegExp>) => {
+    kit.deps.validateBubbles = (bubbles) => {
+      const violations = bubbles.flatMap((b, i) =>
+        Object.entries(rules).filter(([, re]) => re.test(b)).map(([code]) => ({ code, message: code, severity: "hard" as const, bubbleIndex: i }))
+      );
+      return { ok: violations.length === 0, violations };
+    };
+  };
+
+  it("LIVE: a style violation that survives the repairs is sent, never a silent hand-off", async () => {
+    const kit = makeKit();
+    withCodes(kit, { compound_question: / y qué / });
+    kit.writerAnswer.current = () => ["Desde cuándo te pasa y qué has probado?"];
+    kit.repairAnswer.current = ["Desde cuándo te pasa y qué has probado?"];
+    const result = completed(await runTurn(kit.job, kit.deps));
+    expect(result.turnOutcome).not.toBe("HANDOFF");
+    expect(kit.channel.sent).toHaveLength(1);
+    expect(kit.repairCalls).toBe(2);
+    expect(kit.store.turns[0].record.validation.ok).toBe(false);
+  });
+
+  it("LIVE: a banned sentence that survives is dropped and the rest goes out", async () => {
+    const kit = makeKit();
+    withCodes(kit, { banned_phrase: /PROHIBIDO/ });
+    kit.writerAnswer.current = () => ["PROHIBIDO"];
+    kit.repairAnswer.current = ["Te entiendo mucho. Esto es PROHIBIDO. Cómo estás hoy?"];
+    const result = completed(await runTurn(kit.job, kit.deps));
+    expect(result.bubbles).toEqual(["Te entiendo mucho. Cómo estás hoy?"]);
+    expect(kit.store.turns[0].record.validation.ok).toBe(true);
+  });
+
+  it("LIVE: if the second repair fails, the draft at hand still goes out", async () => {
+    const kit = makeKit();
+    withCodes(kit, { compound_question: / y qué / });
+    kit.writerAnswer.current = () => ["Desde cuándo te pasa y qué has probado?"];
+    kit.repairAnswer.current = ["Desde cuándo y qué has probado?"];
+    const repair = kit.deps.repairWriterOutput;
+    let calls = 0;
+    kit.deps.repairWriterOutput = async (...args) => {
+      if (++calls === 2) throw new Error("down");
+      return repair(...args);
+    };
+    const result = completed(await runTurn(kit.job, kit.deps));
+    expect(result.bubbles).toEqual(["Desde cuándo y qué has probado?"]);
+    expect(kit.channel.sent).toHaveLength(1);
+  });
+
   it("DRY_RUN: a failing draft is recorded, not replaced by a hand-off", async () => {
     const kit = makeKit({ mode: "DRY_RUN" });
     kit.writerAnswer.current = () => ["PROHIBIDO"];

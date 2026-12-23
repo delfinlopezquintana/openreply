@@ -14,6 +14,20 @@ export function startsWithGreeting(text: string): boolean {
   return GREETING.test(plain(text));
 }
 
+/** One greeting closed by punctuation, an emoji or the end; «hola bonita» or «buenas noticias» do not match. */
+const GREETING_PREFIX =
+  /^[\s¡!¿?"'.…\-—]*(?:hola+|holi+|muy\s+buenas|buenas(?:\s+(?:tardes|noches|d[ií]as))?|buenos\s+d[ií]as|buen\s+d[ií]a|hey+|ey+|saludos|hi+|hello+|hiya|heya|howdy|good\s+(?:morning|afternoon|evening))(?:\s*[,.!…:;\n]+|(?=\s*\p{Extended_Pictographic})|\s*$)[\s\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]*/iu;
+
+/** Takes the greeting off the first bubble; only when it stands on its own and something is left to say. */
+export function stripGreeting(bubbles: string[]): string[] {
+  if (!bubbles.length) return bubbles;
+  let first = bubbles[0];
+  while (GREETING_PREFIX.test(first)) first = first.replace(GREETING_PREFIX, "");
+  if (first === bubbles[0]) return bubbles;
+  if (!first.trim()) return bubbles.length > 1 ? bubbles.slice(1) : bubbles;
+  return [first.charAt(0).toLocaleUpperCase() + first.slice(1), ...bubbles.slice(1)];
+}
+
 export function validateGreeting(bubbles: string[], ctx: ValidatorCtx): Violation[] {
   if (!bubbles.length) return [];
   const greets = startsWithGreeting(bubbles[0]);

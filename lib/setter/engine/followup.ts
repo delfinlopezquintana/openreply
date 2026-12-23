@@ -171,7 +171,8 @@ async function runFollowUp(data: FollowUpQueueJob, ctx: FollowUpContext, deps: E
 
   const job = { instagramAccountId: accountId, triggerMessageId, jobId: ctx.jobId, mode: "LIVE" as const };
   const clearedState = { ...state, followUp: null };
-  const blocked = written.blocked || written.bubbles.length === 0;
+  // A reminder nobody asked for is stricter than a reply: any hard violation keeps it from going out.
+  const blocked = written.blocked || !written.validation.ok || written.bubbles.length === 0;
   const effects = blocked
     ? null
     : await deliverTurn(

@@ -12,6 +12,7 @@
  * The lock is always released and renewed while the turn runs.
  */
 
+import { blockingViolations } from "../core/validators/salvage";
 import { handoffBubbles } from "../handoff-silence";
 import { randomUUID } from "node:crypto";
 import {
@@ -272,7 +273,7 @@ async function produceTurn(env: TurnEnv): Promise<Produced> {
   const common = { ...base, validation: written.validation, repaired: written.repaired, brief: written.decision.brief };
 
   if (job.mode === "LIVE" && written.blocked) {
-    const codes = written.validation.violations.filter((v) => v.severity === "hard").map((v) => v.code).join(", ");
+    const codes = blockingViolations(written.validation).map((v) => v.code).join(", ");
     return { ...common, decision: handedOff(written.decision, `validator: ${codes}`), bubbles: [] };
   }
   if (job.mode === "LIVE" && written.bubbles.length === 0) {

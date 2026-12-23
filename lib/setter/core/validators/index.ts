@@ -4,7 +4,8 @@
  * `validateBubbles` runs every validator and aggregates the violations
  * (ok = no hard one). `sanitizeBubbles` applies only safe, mechanical fixes —
  * strip disallowed emojis, markdown markers and extra whitespace, drop empty
- * bubbles, cap the bubble count — and never rewrites a word of the wording.
+ * bubbles, cap the bubble count, take off a greeting the brief ruled out — and
+ * never rewrites a word of the wording.
  * Whatever it cannot fix (too many questions, banned phrase…) is left for the
  * repair step.
  */
@@ -12,7 +13,7 @@
 import { validationResult, type ValidationResult, type Violation } from "../types";
 import { validateEmojis, stripDisallowedEmojis } from "./emojis";
 import { validateFormat } from "./format";
-import { validateGreeting } from "./greeting";
+import { stripGreeting, validateGreeting } from "./greeting";
 import { bubbleCap, validateLength } from "./length";
 import { validateLinks } from "./links";
 import { validateLinkQuestion } from "./link-question";
@@ -26,6 +27,7 @@ import { hard, type Validator, type ValidatorCtx } from "./types";
 
 export type { ValidatorCtx } from "./types";
 export { REPAIR_SOFT_CODES } from "./echo";
+export { STYLE_CODES, blockingViolations, salvageBubbles } from "./salvage";
 
 const VALIDATORS: Validator[] = [
   validateQuestions,
@@ -95,5 +97,6 @@ export function sanitizeBubbles(bubbles: string[], ctx: ValidatorCtx): string[] 
   const cleaned = bubbles
     .map((b) => collapseWhitespace(removeMarkdown(stripDisallowedEmojis(b, ctx.harness))))
     .filter((b) => b.length > 0);
-  return trimExtraQuestions(cleaned, ctx.harness.writer.maxQuestions).slice(0, bubbleCap(ctx));
+  const ungreeted = ctx.brief.greeting === "none" ? stripGreeting(cleaned) : cleaned;
+  return trimExtraQuestions(ungreeted, ctx.harness.writer.maxQuestions).slice(0, bubbleCap(ctx));
 }

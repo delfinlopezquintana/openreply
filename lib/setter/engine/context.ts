@@ -8,6 +8,7 @@
 
 import { questionSentences } from "../core/validators/questions";
 import { REPAIR_SOFT_CODES } from "../core/validators/echo";
+import { blockingViolations, salvageBubbles } from "../core/validators/salvage";
 import type { LockHandle } from "../ports/lock";
 import type { SpecialistCtx, WriterInput } from "../agents/types";
 import type {
@@ -407,7 +408,7 @@ export interface WriteResult {
   bubbles: string[];
   validation: ValidationResult;
   repaired: boolean;
-  /** True when hard violations remain after the repair: the draft cannot go out as is. */
+  /** True when the draft cannot go out: what is left breaks more than style and could not be saved (validators/salvage.ts). */
   blocked: boolean;
 }
 
@@ -443,7 +444,7 @@ export async function resolveBooking(decision: OrchestratorDecision, harness: Ef
   return withLink({ ...decision, nextAction: "SEND_BOOKING_LINK" }, { ...brief, intent: "send_link", slots: [] });
 }
 
-/** Writer -> validators -> one repair -> sanitize -> finalize. Never sends anything. */
+/** Writer -> validators -> repair -> sanitize -> second repair if still needed -> salvage -> finalize. Never sends anything. */
 export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<WriteResult> {
   const { harness } = args;
   const decision = await resolveBooking(args.decision, harness, deps.calendarFor ? deps.calendarFor(harness) : deps.ports.calendar);
@@ -471,10 +472,37 @@ export async function writeStage(args: WriteArgs, deps: WriteDeps): Promise<Writ
     validation = deps.validateBubbles(output.bubbles, vctx);
   }
   // Deterministic last-resort fixes (stray emojis, an extra question…), then judge what would really go out.
-  const cleaned = deps.sanitizeBubbles(output.bubbles, vctx);
+  let cleaned = deps.sanitizeBubbles(output.bubbles, vctx);
   validation = deps.validateBubbles(cleaned, vctx);
+
+  // Still a hard violation: one more rewrite. It is extra, so if it fails the draft we have stands.
+  if (!validation.ok) {
+    try {
+      const again = await deps.repairWriterOutput(input, { ...output, bubbles: cleaned }, validation.violations.filter((v) => v.severity === "hard"), ctx);
+      recordUsage(args.usage, again.usage, deps, harness);
+      repaired = true;
+      const retried = deps.sanitizeBubbles(again.output.bubbles, vctx);
+      const check = deps.validateBubbles(retried, vctx);
+      if (check.ok || blockingViolations(check).length <= blockingViolations(validation).length) {
+        cleaned = retried;
+        validation = check;
+      }
+    } catch (error) {
+      console.error("[setter-v2] second repair failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  // Style alone never silences the person; other faults lose the sentence, and only then the draft.
+  if (blockingViolations(validation).length) {
+    const saved = salvageBubbles(cleaned, (b) => deps.validateBubbles(b, vctx));
+    // A link that had to go out must not disappear with the sentence (the stage would say it was sent).
+    const losesLink = brief.links.some((l) => cleaned.join("\n").includes(l) && !saved?.join("\n").includes(l));
+    if (saved && !losesLink) {
+      cleaned = saved;
+      validation = deps.validateBubbles(cleaned, vctx);
+    }
+  }
   const bubbles = deps.finalizeBubbles(cleaned, harness, { resourceUrl: args.resourceUrl, trackingId: args.trackingId });
-  return { decision, bubbles, validation, repaired, blocked: !validation.ok };
+  return { decision, bubbles, validation, repaired, blocked: blockingViolations(validation).length > 0 };
 }
 
 // ─── Persistence builders ────────────────────────────────────────────────────
