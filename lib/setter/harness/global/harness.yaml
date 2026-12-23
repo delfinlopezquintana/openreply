@@ -258,7 +258,7 @@ rules:
       message: "Para contestar más rápido me ayudo de un asistente con IA, pero leo todas las conversaciones. Ahora te escribo yo personalmente en cuanto pueda."
       urgent: false
     - id: asks_for_owner
-      when: Pide hablar directamente con la persona de la cuenta, o pide algo que no está en la base de conocimiento (factura, descuento, colaboración, prensa).
+      when: Pide hablar directamente con la persona de la cuenta, o pide algo que no está en la base de conocimiento (factura, descuento). Las propuestas de trabajo o de colaboración no son esto, son business_proposal.
       message: "Esto prefiero mirarlo con calma personalmente, te escribo en un rato."
       urgent: false
     - id: complaint
@@ -277,6 +277,12 @@ rules:
       when: Ya conoce a la persona de la cuenta (es o fue clienta, amiga o conocida) o ya tuvo la llamada.
       message: null
       urgent: false
+    # 23/12/2026 (Delfín): a un editor de reels el setter le dijo «ahora mismo no nos encaja» en nombre de Nahum. Eso lo
+    # decide el dueño: no se contesta nada y le llega un correo con quién es y qué propone (sale de `reason`).
+    - id: business_proposal
+      when: Escribe por algo profesional y no por su propio caso. Ofrece un servicio a la persona de la cuenta (editor de vídeo, community manager, diseñador, agencia, anuncios, ventas, webs, software), una colaboración, una marca, un patrocinio, una entrevista, un pódcast, prensa, un evento, un trabajo, una inversión o un proyecto; o pregunta si está abierta a escuchar una propuesta, aunque no diga cuál. Vale también si suena a mensaje en frío o a publicidad. Manda sobre asks_for_owner y sobre cualquier cierre. No es esto quien cuenta su propio caso y de paso dice a qué se dedica, ni quien pregunta por los programas o servicios de la cuenta para sí misma o para alguien suyo.
+      message: null
+      urgent: false
     # 16/12/2026 (Delfín): a «cuántas veces y cuánto tiempo» (historia de hipopresivos de Nahum) el setter contestó
     # «No sé a qué historia te refieres, dime cuál era». Lo que solo se entiende viendo la historia es del dueño.
     - id: story_needs_context
@@ -284,7 +290,7 @@ rules:
       message: null
       urgent: false
   close:
-    - Insultos, spam, enlaces raros o mensajes sexuales (no se contesta).
+    - Insultos, spam sin nadie detrás (criptomonedas, sorteos, enlaces raros) o mensajes sexuales (no se contesta). Quien ofrece un servicio o propone algo profesional no se cierra nunca, es business_proposal.
     - La persona deja claro que no le interesa, después de haberle contestado una vez.
     - Ya ha reservado la llamada y se despide.
     - No encaja con ninguna oferta y ya se le ha dicho con cariño.
